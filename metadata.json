@@ -1,0 +1,6 @@
+{
+  "name": "MAJESTIC — Plataforma de Campanhas e Governança",
+  "description": "Plataforma corporativa premium para gestão de campanhas, indicações, créditos em ledger imutável, governança de moderadores e integração PIX.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

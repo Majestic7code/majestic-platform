@@ -1,0 +1,37 @@
+# Dependencies
+node_modules/
+
+# Build & Framework Output
+.next/
+dist/
+dist-server/
+build/
+coverage/
+
+# Environment & Secrets
+.env
+.env.*
+!.env.example
+!.env.template
+
+# Deployment & Platform
+.vercel/
+
+# OS & Editor
+.DS_Store
+Thumbs.db
+*.log
+
+# Databases
+*.sqlite
+*.db
+
+# Caches & Temp
+.cache/
+tmp/
+temp/
+
+# Test Artifacts
+playwright-report/
+test-results/
+.playwright-cli/

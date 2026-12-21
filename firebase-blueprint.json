@@ -1,0 +1,360 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Public-safe user profile summary without PII.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "displayName": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "photoUrl": { "type": "string", "maxLength": 500 },
+        "referralCode": { "type": "string", "minLength": 4, "maxLength": 24, "pattern": "^[A-Z0-9_\\-]+$" },
+        "status": { "type": "string", "enum": ["active", "blocked", "suspended"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "displayName", "referralCode", "status", "createdAt", "updatedAt"]
+    },
+    "UserPrivateInfo": {
+      "title": "UserPrivateInfo",
+      "description": "Strictly isolated PII belonging to a user account.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "format": "email", "maxLength": 180 },
+        "phone": { "type": "string", "maxLength": 32 },
+        "acceptedTermsAt": { "type": "string", "format": "date-time" },
+        "mfaEnabled": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "acceptedTermsAt", "mfaEnabled", "updatedAt"]
+    },
+    "UserRole": {
+      "title": "UserRole",
+      "description": "Server-controlled role record; only one immutable superadmin is allowed.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "role": { "type": "string", "enum": ["user", "moderator", "superadmin"] },
+        "assignedBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "role", "assignedBy", "updatedAt"]
+    },
+    "ModeratorPermissions": {
+      "title": "ModeratorPermissions",
+      "description": "Granular RBAC permissions assigned exclusively by the single superadmin.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "displayName": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "email": { "type": "string", "format": "email", "maxLength": 180 },
+        "profilePreset": {
+          "type": "string",
+          "enum": ["basic", "campaigns", "users", "support", "financial_readonly", "custom"]
+        },
+        "permissions": { "type": "array", "description": "Up to 15 allowed granular permission strings." },
+        "active": { "type": "boolean" },
+        "assignedBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "displayName", "profilePreset", "permissions", "active", "assignedBy", "createdAt", "updatedAt"]
+    },
+    "Campaign": {
+      "title": "Campaign",
+      "description": "Managed campaign with compliance gating and per-campaign referral configuration.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "slug": { "type": "string", "minLength": 3, "maxLength": 120, "pattern": "^[a-z0-9\\-]+$" },
+        "title": { "type": "string", "minLength": 3, "maxLength": 160 },
+        "description": { "type": "string", "minLength": 10, "maxLength": 2000 },
+        "category": { "type": "string", "minLength": 2, "maxLength": 60 },
+        "modality": {
+          "type": "string",
+          "enum": ["internal_free", "corporate_award", "institutional_verified"]
+        },
+        "status": {
+          "type": "string",
+          "enum": ["draft", "in_review", "awaiting_docs", "approved", "published", "suspended", "closed", "archived"]
+        },
+        "imageUrl": { "type": "string", "maxLength": 500 },
+        "regulationText": { "type": "string", "maxLength": 5000 },
+        "startDate": { "type": "string", "maxLength": 40 },
+        "endDate": { "type": "string", "maxLength": 40 },
+        "maxParticipants": { "type": "integer" },
+        "currentParticipants": { "type": "integer" },
+        "isPublic": { "type": "boolean" },
+        "complianceApproved": { "type": "boolean" },
+        "paymentsEnabled": { "type": "boolean" },
+        "referralEnabled": { "type": "boolean" },
+        "referralCreditsPerValid": { "type": "integer" },
+        "referralMaxPerUser": { "type": "integer" },
+        "referralMaxTotal": { "type": "integer" },
+        "referralValidationRule": { "type": "string", "maxLength": 300 },
+        "responsibleUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id",
+        "slug",
+        "title",
+        "description",
+        "modality",
+        "status",
+        "isPublic",
+        "complianceApproved",
+        "paymentsEnabled",
+        "referralEnabled",
+        "referralCreditsPerValid",
+        "referralMaxPerUser",
+        "referralMaxTotal",
+        "responsibleUid",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "CampaignDocument": {
+      "title": "CampaignDocument",
+      "description": "Legal/compliance document linked to a campaign.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "campaignId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "title": { "type": "string", "minLength": 3, "maxLength": 160 },
+        "docType": { "type": "string", "enum": ["regulation", "legal_opinion", "corporate_charter", "authorization"] },
+        "status": { "type": "string", "enum": ["pending", "approved", "rejected"] },
+        "notes": { "type": "string", "maxLength": 1000 },
+        "submittedBy": { "type": "string", "maxLength": 128 },
+        "reviewedBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "campaignId", "title", "docType", "status", "submittedBy", "createdAt", "updatedAt"]
+    },
+    "ReferralCode": {
+      "title": "ReferralCode",
+      "description": "Public-safe lookup mapping a unique referral code to owner UID.",
+      "type": "object",
+      "properties": {
+        "code": { "type": "string", "minLength": 4, "maxLength": 24, "pattern": "^[A-Z0-9_\\-]+$" },
+        "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "ownerLabel": { "type": "string", "minLength": 2, "maxLength": 60 },
+        "active": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["code", "ownerUid", "ownerLabel", "active", "createdAt"]
+    },
+    "Referral": {
+      "title": "Referral",
+      "description": "Individual referral attribution with idempotency and anti-self-referral enforcement.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "campaignId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "referrerUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "referredUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "referralCode": { "type": "string", "minLength": 4, "maxLength": 24 },
+        "status": { "type": "string", "enum": ["pending", "validated", "granted", "cancelled", "reversed"] },
+        "idempotencyKey": { "type": "string", "minLength": 8, "maxLength": 128 },
+        "rewardCredits": { "type": "integer" },
+        "reason": { "type": "string", "maxLength": 300 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "campaignId", "referrerUid", "referredUid", "referralCode", "status", "idempotencyKey", "rewardCredits", "createdAt", "updatedAt"]
+    },
+    "CreditAccount": {
+      "title": "CreditAccount",
+      "description": "Non-negative participation credit balance summary.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "availableCredits": { "type": "integer" },
+        "usedCredits": { "type": "integer" },
+        "earnedReferralCredits": { "type": "integer" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "availableCredits", "usedCredits", "earnedReferralCredits", "updatedAt"]
+    },
+    "CreditLedgerEntry": {
+      "title": "CreditLedgerEntry",
+      "description": "Append-only immutable credit transaction ledger.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "campaignId": { "type": "string", "maxLength": 128 },
+        "delta": { "type": "integer" },
+        "balanceAfter": { "type": "integer" },
+        "entryType": { "type": "string", "enum": ["referral_reward", "participation_debit", "admin_adjustment", "reversal"] },
+        "origin": { "type": "string", "maxLength": 80 },
+        "idempotencyKey": { "type": "string", "minLength": 8, "maxLength": 128 },
+        "description": { "type": "string", "maxLength": 300 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "uid", "delta", "balanceAfter", "entryType", "origin", "idempotencyKey", "description", "createdAt"]
+    },
+    "Participation": {
+      "title": "Participation",
+      "description": "User participation record tied to an approved campaign.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "campaignId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "campaignTitle": { "type": "string", "maxLength": 160 },
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "creditsUsed": { "type": "integer" },
+        "status": { "type": "string", "enum": ["confirmed", "cancelled"] },
+        "modality": { "type": "string", "enum": ["internal_free", "corporate_award", "institutional_verified"] },
+        "idempotencyKey": { "type": "string", "minLength": 8, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "campaignId", "campaignTitle", "uid", "creditsUsed", "status", "modality", "idempotencyKey", "createdAt"]
+    },
+    "Notification": {
+      "title": "Notification",
+      "description": "Private user notification record.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "title": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "message": { "type": "string", "minLength": 2, "maxLength": 600 },
+        "category": { "type": "string", "enum": ["account", "referral", "credit", "campaign", "admin", "security"] },
+        "read": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "uid", "title", "message", "category", "read", "createdAt"]
+    },
+    "SupportTicket": {
+      "title": "SupportTicket",
+      "description": "User support ticket managed by support moderators or superadmin.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "subject": { "type": "string", "minLength": 3, "maxLength": 140 },
+        "message": { "type": "string", "minLength": 10, "maxLength": 2000 },
+        "status": { "type": "string", "enum": ["open", "in_progress", "resolved", "closed"] },
+        "response": { "type": "string", "maxLength": 2000 },
+        "respondedBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "uid", "subject", "message", "status", "createdAt", "updatedAt"]
+    },
+    "AuditLog": {
+      "title": "AuditLog",
+      "description": "Immutable append-only administrative and security audit trail.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "actorUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "actorRole": { "type": "string", "enum": ["superadmin", "moderator", "user", "system"] },
+        "action": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "targetType": { "type": "string", "minLength": 2, "maxLength": 60 },
+        "targetId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "summary": { "type": "string", "maxLength": 500 },
+        "origin": { "type": "string", "maxLength": 80 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "actorUid", "actorRole", "action", "targetType", "targetId", "summary", "origin", "createdAt"]
+    },
+    "SystemSetting": {
+      "title": "SystemSetting",
+      "description": "White-label branding and platform configuration controlled by superadmin.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "brandName": { "type": "string", "minLength": 2, "maxLength": 60 },
+        "tagline": { "type": "string", "maxLength": 160 },
+        "primaryGold": { "type": "string", "maxLength": 16 },
+        "primaryNavy": { "type": "string", "maxLength": 16 },
+        "domain": { "type": "string", "maxLength": 120 },
+        "supportEmail": { "type": "string", "maxLength": 180 },
+        "superadminEmail": { "type": "string", "maxLength": 180 },
+        "updatedBy": { "type": "string", "maxLength": 128 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "brandName", "primaryGold", "primaryNavy", "domain", "supportEmail", "updatedAt"]
+    },
+    "Raffle": {
+      "title": "Raffle",
+      "description": "Direct-to-consumer raffle catalog entry with compliance and live-payment lock.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "slug": { "type": "string", "minLength": 3, "maxLength": 120, "pattern": "^[a-z0-9\\-]+$" },
+        "title": { "type": "string", "minLength": 3, "maxLength": 160 },
+        "subtitle": { "type": "string", "maxLength": 240 },
+        "description": { "type": "string", "minLength": 10, "maxLength": 2000 },
+        "category": { "type": "string", "maxLength": 60 },
+        "prizeValueLabel": { "type": "string", "maxLength": 80 },
+        "imageUrl": { "type": "string", "maxLength": 500 },
+        "gallery": { "type": "array", "description": "Up to 10 prize photo URLs." },
+        "pricePerNumberCents": { "type": "integer" },
+        "totalNumbers": { "type": "integer" },
+        "drawDateLabel": { "type": "string", "maxLength": 120 },
+        "drawMethod": { "type": "string", "maxLength": 240 },
+        "regulationText": { "type": "string", "maxLength": 5000 },
+        "reservationMinutes": { "type": "integer" },
+        "featured": { "type": "boolean" },
+        "status": { "type": "string", "enum": ["active", "coming_soon", "paused", "finished", "archived"] },
+        "complianceApproved": { "type": "boolean" },
+        "livePaymentsEnabled": { "type": "boolean" },
+        "referralEnabled": { "type": "boolean" },
+        "referralCreditsPerValid": { "type": "integer" },
+        "referralMaxPerUser": { "type": "integer" },
+        "isDemoData": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "slug", "title", "pricePerNumberCents", "totalNumbers", "status", "complianceApproved", "livePaymentsEnabled", "isDemoData", "updatedAt"]
+    },
+    "RaffleOrder": {
+      "title": "RaffleOrder",
+      "description": "Consumer raffle order record (sandbox until legal/provider approval).",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "raffleId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "raffleTitle": { "type": "string", "minLength": 2, "maxLength": 160 },
+        "buyerUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "buyerName": { "type": "string", "minLength": 3, "maxLength": 120 },
+        "buyerEmail": { "type": "string", "format": "email", "maxLength": 180 },
+        "numbers": { "type": "array", "description": "Selected ticket numbers (1..50)." },
+        "unitPriceCents": { "type": "integer" },
+        "totalCents": { "type": "integer" },
+        "status": { "type": "string", "enum": ["awaiting_payment", "paid", "expired", "cancelled", "refunded"] },
+        "isSandbox": { "type": "boolean" },
+        "pixCode": { "type": "string", "maxLength": 500 },
+        "externalTxId": { "type": "string", "maxLength": 64 },
+        "expiresAt": { "type": "string", "format": "date-time" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "referralCode": { "type": "string", "maxLength": 24 }
+      },
+      "required": ["id", "raffleId", "raffleTitle", "buyerUid", "buyerName", "buyerEmail", "numbers", "unitPriceCents", "totalCents", "status", "isSandbox", "externalTxId", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{uid}": { "schema": { "$ref": "#/entities/UserProfile" }, "description": "Public-safe user profile documents." },
+    "/users/{uid}/private/{infoId}": { "schema": { "$ref": "#/entities/UserPrivateInfo" }, "description": "Strictly isolated PII subcollection." },
+    "/user_roles/{uid}": { "schema": { "$ref": "#/entities/UserRole" }, "description": "RBAC role bindings." },
+    "/moderator_permissions/{uid}": { "schema": { "$ref": "#/entities/ModeratorPermissions" }, "description": "Granular moderator permissions." },
+    "/campaigns/{campaignId}": { "schema": { "$ref": "#/entities/Campaign" }, "description": "Campaign records and per-campaign referral settings." },
+    "/campaign_documents/{docId}": { "schema": { "$ref": "#/entities/CampaignDocument" }, "description": "Compliance documents for campaigns." },
+    "/referral_codes/{code}": { "schema": { "$ref": "#/entities/ReferralCode" }, "description": "Unique referral code registry." },
+    "/referrals/{referralId}": { "schema": { "$ref": "#/entities/Referral" }, "description": "Referral attribution records." },
+    "/credit_accounts/{uid}": { "schema": { "$ref": "#/entities/CreditAccount" }, "description": "Non-negative derived credit balances." },
+    "/credit_ledger/{entryId}": { "schema": { "$ref": "#/entities/CreditLedgerEntry" }, "description": "Immutable append-only credit ledger." },
+    "/participations/{participationId}": { "schema": { "$ref": "#/entities/Participation" }, "description": "Campaign participation records." },
+    "/notifications/{notificationId}": { "schema": { "$ref": "#/entities/Notification" }, "description": "Private user notifications." },
+    "/support_tickets/{ticketId}": { "schema": { "$ref": "#/entities/SupportTicket" }, "description": "Support requests." },
+    "/audit_logs/{logId}": { "schema": { "$ref": "#/entities/AuditLog" }, "description": "Immutable administrative audit logs." },
+    "/system_settings/{settingId}": { "schema": { "$ref": "#/entities/SystemSetting" }, "description": "White-label branding and global settings." },
+    "/raffles/{raffleId}": { "schema": { "$ref": "#/entities/Raffle" }, "description": "Online raffle catalog entries." },
+    "/raffle_orders/{orderId}": { "schema": { "$ref": "#/entities/RaffleOrder" }, "description": "Consumer raffle orders (no client-side payment approval)." }
+  }
+}
