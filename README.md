@@ -1,4 +1,4 @@
-# MAJESTIC — Plataforma de Campanhas, Indicações e Governança
+# MAJESTIC — Plataforma de Campanhas
 
 Plataforma Full Stack modular desenvolvida com React, TypeScript, Express, Tailwind CSS v4 e persistência ativa em **Firebase Firestore** com regras de segurança auditadas, acompanhada de migrations completas em **PostgreSQL** (`migrations/`).
 
