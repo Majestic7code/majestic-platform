@@ -714,9 +714,9 @@ service cloud.firestore {
           'id', 'slug', 'title', 'subtitle', 'description', 'category',
           'prizeValueLabel', 'imageUrl', 'gallery', 'pricePerNumberCents',
           'totalNumbers', 'drawDateLabel', 'drawMethod', 'regulationText',
-          'reservationMinutes', 'featured', 'status', 'complianceApproved',
+          'reservationMinutes', 'featured', 'isPublic', 'status', 'complianceApproved',
           'livePaymentsEnabled', 'referralEnabled', 'referralCreditsPerValid',
-          'referralMaxPerUser', 'isDemoData', 'updatedAt'
+          'referralMaxPerUser', 'isDemoData', 'createdAt', 'updatedAt'
         ])
         && data.id == raffleId && isValidId(data.id)
         && data.slug is string && data.slug.size() >= 3 && data.slug.size() <= 120 && data.slug.matches('^[a-z0-9\\-]+$')
@@ -726,7 +726,7 @@ service cloud.firestore {
         && (!('category' in data) || (data.category is string && data.category.size() <= 60))
         && (!('prizeValueLabel' in data) || (data.prizeValueLabel is string && data.prizeValueLabel.size() <= 80))
         && (!('imageUrl' in data) || validOptionalUrl(data.imageUrl))
-        && (!('gallery' in data) || (data.gallery is list && data.gallery.size() <= 10))
+        && (!('gallery' in data) || (data.gallery is list && data.gallery.size() <= 12))
         && data.pricePerNumberCents is int && data.pricePerNumberCents >= 100 && data.pricePerNumberCents <= 10000000
         && data.totalNumbers is int && data.totalNumbers >= 10 && data.totalNumbers <= 100000
         && (!('drawDateLabel' in data) || (data.drawDateLabel is string && data.drawDateLabel.size() <= 120))
@@ -734,7 +734,8 @@ service cloud.firestore {
         && (!('regulationText' in data) || (data.regulationText is string && data.regulationText.size() <= 5000))
         && (!('reservationMinutes' in data) || (data.reservationMinutes is int && data.reservationMinutes >= 5 && data.reservationMinutes <= 60))
         && (!('featured' in data) || data.featured is bool)
-        && data.status in ['active', 'coming_soon', 'paused', 'finished', 'archived']
+        && (!('isPublic' in data) || data.isPublic is bool)
+        && data.status in ['draft', 'active', 'coming_soon', 'paused', 'finished', 'archived']
         && data.complianceApproved is bool
         && data.livePaymentsEnabled is bool
         && (!(data.livePaymentsEnabled == true) || data.complianceApproved == true)
@@ -742,35 +743,78 @@ service cloud.firestore {
         && (!('referralCreditsPerValid' in data) || (data.referralCreditsPerValid is int && data.referralCreditsPerValid >= 0 && data.referralCreditsPerValid <= 1000))
         && (!('referralMaxPerUser' in data) || (data.referralMaxPerUser is int && data.referralMaxPerUser >= 0 && data.referralMaxPerUser <= 10000))
         && data.isDemoData is bool
+        && (!('createdAt' in data) || data.createdAt is timestamp)
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidRaffleNumber(data, raffleId, numId) {
+      return data.keys().hasAll(['number', 'state', 'holderHash', 'updatedAt'])
+        && data.keys().hasOnly(['number', 'state', 'holderHash', 'reservedUntil', 'orderId', 'updatedAt'])
+        && data.number is int
+        && numId == string(data.number)
+        && data.number >= 0
+        && exists(/databases/$(database)/documents/raffles/$(raffleId))
+        && data.number < get(/databases/$(database)/documents/raffles/$(raffleId)).data.totalNumbers
+        && data.state in ['reserved', 'sold']
+        && data.holderHash is string && data.holderHash.matches('^[a-f0-9]{64}$')
+        && (!('reservedUntil' in data) || data.reservedUntil is timestamp)
+        && (!('orderId' in data) || (data.orderId is string && data.orderId.size() <= 128))
         && data.updatedAt is timestamp;
     }
 
     function isValidRaffleOrder(data, orderId) {
       return data.keys().hasAll([
-          'id', 'raffleId', 'raffleTitle', 'buyerUid', 'buyerName', 'buyerEmail',
+          'id', 'raffleId', 'raffleTitle', 'buyerName', 'buyerEmail',
           'numbers', 'unitPriceCents', 'totalCents', 'status', 'isSandbox',
           'externalTxId', 'createdAt'
         ])
         && data.keys().hasOnly([
           'id', 'raffleId', 'raffleTitle', 'buyerUid', 'buyerName', 'buyerEmail',
+          'buyerPhone', 'buyerCpfMasked', 'cpfHash', 'holderHash',
           'numbers', 'unitPriceCents', 'totalCents', 'status', 'isSandbox',
-          'pixCode', 'externalTxId', 'expiresAt', 'createdAt', 'referralCode'
+          'paymentProvider', 'paymentStatus', 'mpPaymentId', 'mpExternalReference',
+          'mpEnvironment', 'mpQrCode', 'mpQrCodeBase64', 'mpTicketUrl', 'mpExpiresAt',
+          'mpStatusDetail', 'idempotencyKey', 'paymentExceptionReason',
+          'processedEventIds', 'referralRewardGranted', 'paidAt',
+          'pixCode', 'externalTxId', 'expiresAt', 'createdAt', 'updatedAt',
+          'referralCode', 'events'
         ])
         && data.id == orderId && isValidId(data.id)
         && isValidId(data.raffleId)
         && data.raffleTitle is string && data.raffleTitle.size() >= 2 && data.raffleTitle.size() <= 160
-        && isValidId(data.buyerUid)
+        && (!('buyerUid' in data) || data.buyerUid == '' || isValidId(data.buyerUid))
         && data.buyerName is string && data.buyerName.size() >= 3 && data.buyerName.size() <= 120
         && data.buyerEmail is string && data.buyerEmail.size() >= 5 && data.buyerEmail.size() <= 180
+        && (!('buyerPhone' in data) || (data.buyerPhone is string && data.buyerPhone.size() <= 32))
+        && (!('buyerCpfMasked' in data) || (data.buyerCpfMasked is string && data.buyerCpfMasked.size() <= 20))
+        && (!('cpfHash' in data) || (data.cpfHash is string && data.cpfHash.matches('^[a-f0-9]{64}$')))
+        && (!('holderHash' in data) || (data.holderHash is string && data.holderHash.matches('^[a-f0-9]{64}$')))
         && data.numbers is list && data.numbers.size() >= 1 && data.numbers.size() <= 50
         && data.unitPriceCents is int && data.unitPriceCents > 0
         && data.totalCents is int && data.totalCents == data.unitPriceCents * data.numbers.size()
-        && data.status in ['awaiting_payment', 'paid', 'expired', 'cancelled', 'refunded']
+        && data.status in ['awaiting_payment', 'paid', 'expired', 'cancelled', 'refunded', 'rejected', 'needs_refund_or_review']
         && data.isSandbox is bool
-        && (!('pixCode' in data) || (data.pixCode is string && data.pixCode.size() <= 500))
+        && (!('paymentProvider' in data) || data.paymentProvider == 'mercadopago')
+        && (!('paymentStatus' in data) || data.paymentStatus in ['pending', 'approved', 'rejected', 'cancelled', 'refunded', 'expired'])
+        && (!('mpPaymentId' in data) || (data.mpPaymentId is string && data.mpPaymentId.size() <= 64))
+        && (!('mpExternalReference' in data) || (data.mpExternalReference is string && data.mpExternalReference.size() <= 64))
+        && (!('mpEnvironment' in data) || data.mpEnvironment in ['test', 'production'])
+        && (!('mpQrCode' in data) || (data.mpQrCode is string && data.mpQrCode.size() <= 1024))
+        && (!('mpQrCodeBase64' in data) || (data.mpQrCodeBase64 is string && data.mpQrCodeBase64.size() <= 65536))
+        && (!('mpTicketUrl' in data) || validOptionalUrl(data.mpTicketUrl))
+        && (!('mpExpiresAt' in data) || (data.mpExpiresAt is string && data.mpExpiresAt.size() <= 40))
+        && (!('mpStatusDetail' in data) || (data.mpStatusDetail is string && data.mpStatusDetail.size() <= 120))
+        && (!('idempotencyKey' in data) || (data.idempotencyKey is string && data.idempotencyKey.size() <= 128))
+        && (!('paymentExceptionReason' in data) || (data.paymentExceptionReason is string && data.paymentExceptionReason.size() <= 400))
+        && (!('processedEventIds' in data) || (data.processedEventIds is list && data.processedEventIds.size() <= 50))
+        && (!('referralRewardGranted' in data) || data.referralRewardGranted is bool)
+        && (!('pixCode' in data) || (data.pixCode is string && data.pixCode.size() <= 1024))
         && data.externalTxId is string && data.externalTxId.size() >= 4 && data.externalTxId.size() <= 64
         && (!('expiresAt' in data) || (data.expiresAt is string && data.expiresAt.size() <= 40))
         && (!('referralCode' in data) || (data.referralCode is string && data.referralCode.size() <= 24))
+        && (!('events' in data) || (data.events is list && data.events.size() <= 50))
+        && (!('paidAt' in data) || data.paidAt is timestamp)
+        && (!('updatedAt' in data) || data.updatedAt is timestamp)
         && data.createdAt is timestamp;
     }
 
@@ -784,45 +828,156 @@ service cloud.firestore {
         || isSuperAdmin()
         || hasModPermission('visualizar_campanhas');
 
-      allow create, update: if isSuperAdmin()
-        && isValidId(raffleId)
+      allow create: if isValidId(raffleId)
         && isValidRaffle(incoming(), raffleId)
-        && incoming().updatedAt == request.time;
+        && incoming().updatedAt == request.time
+        && (
+          isSuperAdmin()
+          || (hasModPermission('criar_campanhas')
+              && incoming().status in ['draft', 'coming_soon']
+              && incoming().complianceApproved == false
+              && incoming().livePaymentsEnabled == false)
+        );
 
-      allow delete: if false;
+      allow update: if isValidId(raffleId)
+        && isValidRaffle(incoming(), raffleId)
+        && incoming().updatedAt == request.time
+        && (
+          isSuperAdmin()
+          || (hasModPermission('editar_campanhas')
+              && incoming().complianceApproved == existing().complianceApproved
+              && incoming().livePaymentsEnabled == existing().livePaymentsEnabled
+              && incoming().diff(existing()).affectedKeys().hasOnly([
+                'title', 'subtitle', 'description', 'category', 'prizeValueLabel',
+                'imageUrl', 'gallery', 'drawDateLabel', 'drawMethod', 'regulationText',
+                'reservationMinutes', 'featured', 'updatedAt'
+              ]))
+          || (hasModPermission('moderar_campanhas')
+              && incoming().status in ['paused', 'coming_soon']
+              && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'isPublic', 'updatedAt']))
+        );
+
+      // Delete permitted only to SUPERADMIN (app also checks zero orders/reservations before deleting)
+      allow delete: if isSuperAdmin() && isValidId(raffleId);
+
+      // ---------- Atomic Per-Number Reservations (Zero PII) ----------
+      match /numbers/{numId} {
+        allow get, list: if isValidId(raffleId)
+          && exists(/databases/$(database)/documents/raffles/$(raffleId))
+          && (
+            get(/databases/$(database)/documents/raffles/$(raffleId)).data.status in ['active', 'coming_soon', 'finished']
+            || isSuperAdmin()
+            || hasModPermission('visualizar_campanhas')
+          );
+
+        allow create: if isValidId(raffleId)
+          && isValidRaffleNumber(incoming(), raffleId, numId)
+          && incoming().updatedAt == request.time
+          && (
+            isSuperAdmin()
+            || (
+              get(/databases/$(database)/documents/raffles/$(raffleId)).data.status == 'active'
+              && incoming().state == 'reserved'
+              && incoming().reservedUntil is timestamp
+              && incoming().reservedUntil > request.time
+              && incoming().reservedUntil <= request.time + duration.value(60, 'm')
+            )
+          );
+
+        allow update: if isValidId(raffleId)
+          && isValidRaffleNumber(incoming(), raffleId, numId)
+          && incoming().number == existing().number
+          && incoming().updatedAt == request.time
+          && (
+            isSuperAdmin()
+            || (
+              existing().state == 'reserved'
+              && incoming().state == 'reserved'
+              && incoming().reservedUntil is timestamp
+              && incoming().reservedUntil > request.time
+              && incoming().reservedUntil <= request.time + duration.value(60, 'm')
+              && get(/databases/$(database)/documents/raffles/$(raffleId)).data.status == 'active'
+              && (
+                existing().reservedUntil <= request.time
+                || incoming().holderHash == existing().holderHash
+              )
+            )
+          );
+
+        allow delete: if isSuperAdmin()
+          || (
+            isValidId(raffleId)
+            && existing().state == 'reserved'
+            && existing().reservedUntil <= request.time
+          );
+      }
     }
 
     // ---------- Consumer Raffle Orders ----------
     match /raffle_orders/{orderId} {
       allow get: if isValidId(orderId) && (
-        isOwner(existing().buyerUid)
-        || isSuperAdmin()
+        isSuperAdmin()
         || hasModPermission('visualizar_pagamentos')
+        || (isSignedIn() && existing().buyerUid == request.auth.uid)
       );
       allow list: if isSuperAdmin()
         || hasModPermission('visualizar_pagamentos')
         || (isSignedIn() && resource.data.buyerUid == request.auth.uid);
 
-      allow create: if isSignedIn()
-        && isValidId(orderId)
+      allow create: if isValidId(orderId)
         && isValidRaffleOrder(incoming(), orderId)
-        && incoming().buyerUid == request.auth.uid
         && incoming().status == 'awaiting_payment'
-        && incoming().isSandbox == true
-        && incoming().createdAt == request.time;
+        && (!('paymentStatus' in incoming()) || incoming().paymentStatus == 'pending')
+        && incoming().createdAt == request.time
+        && exists(/databases/$(database)/documents/raffles/$(incoming().raffleId))
+        && get(/databases/$(database)/documents/raffles/$(incoming().raffleId)).data.status == 'active'
+        && (
+          incoming().isSandbox == true
+          || (
+            get(/databases/$(database)/documents/raffles/$(incoming().raffleId)).data.complianceApproved == true
+            && get(/databases/$(database)/documents/raffles/$(incoming().raffleId)).data.livePaymentsEnabled == true
+          )
+        )
+        && incoming().unitPriceCents == get(/databases/$(database)/documents/raffles/$(incoming().raffleId)).data.pricePerNumberCents
+        && (!isSignedIn() || incoming().buyerUid == '' || incoming().buyerUid == request.auth.uid);
 
       // Client can NEVER self-approve payment status or alter total/numbers
       allow update: if isSuperAdmin()
         && isValidId(orderId)
         && isValidRaffleOrder(incoming(), orderId)
         && incoming().id == existing().id
-        && incoming().buyerUid == existing().buyerUid
         && incoming().numbers == existing().numbers
+        && incoming().unitPriceCents == existing().unitPriceCents
         && incoming().totalCents == existing().totalCents
         && incoming().createdAt == existing().createdAt
-        && incoming().diff(existing()).affectedKeys().hasOnly(['status']);
+        && incoming().diff(existing()).affectedKeys().hasOnly(['events', 'updatedAt']);
 
       allow delete: if false;
+    }
+
+    // ---------- Mercado Pago Webhook Events (Server Write Only) ----------
+    match /webhook_events/{eventId} {
+      allow get: if isValidId(eventId) && (isSuperAdmin() || hasModPermission('visualizar_pagamentos'));
+      allow list: if isSuperAdmin() || hasModPermission('visualizar_pagamentos');
+      allow create, update, delete: if false;
+    }
+
+    // ---------- Payment Exceptions (Post-Expiration Conflicts) ----------
+    match /payment_exceptions/{exceptionId} {
+      allow get: if isValidId(exceptionId) && (isSuperAdmin() || hasModPermission('visualizar_pagamentos'));
+      allow list: if isSuperAdmin() || hasModPermission('visualizar_pagamentos');
+      allow create, delete: if false;
+      allow update: if isSuperAdmin()
+        && isValidId(exceptionId)
+        && incoming().status in ['open', 'resolved', 'refunded']
+        && incoming().diff(existing()).affectedKeys().hasOnly(['status']);
+    }
+
+    // ---------- Mercado Pago Diagnostics (Server Write Only) ----------
+    match /mp_diagnostics/{docId} {
+      allow get: if isValidId(docId) && (isSuperAdmin() || hasModPermission('visualizar_pagamentos'));
+      allow list: if isSuperAdmin() || hasModPermission('visualizar_pagamentos');
+      allow create, update, delete: if false;
     }
 
     // ---------- White-Label System Settings ----------

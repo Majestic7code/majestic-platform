@@ -14,6 +14,7 @@ import {
   UserCheck,
   ArrowLeft,
   Ticket,
+  ShoppingBag,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { PERMISSION_LABELS, hasPermission } from '../domain/permissions';
@@ -35,16 +36,17 @@ import {
 import {
   AdminAuditPanel,
   AdminCampaignsPanel,
-  AdminModeratorsPanel,
   AdminOverviewPanel,
-  AdminPixPanel,
-  AdminRafflesOrdersPanel,
   AdminReferralsPanel,
   AdminSettingsPanel,
   AdminSupportPanel,
-  AdminUsersPanel,
   type AdminDataBundle,
 } from './workspace/AdminPanels';
+import { AdminMercadoPagoDiagnosticsPanel } from './workspace/AdminMercadoPagoDiagnosticsPanel';
+import { AdminRafflesCmsPanel } from './workspace/AdminRafflesCmsPanel';
+import { AdminOrdersCmsPanel } from './workspace/AdminOrdersCmsPanel';
+import { AdminUsersCmsPanel } from './workspace/AdminUsersCmsPanel';
+import { AdminModeratorsCmsPanel } from './workspace/AdminModeratorsCmsPanel';
 
 type TabId =
   | 'my_overview'
@@ -56,6 +58,7 @@ type TabId =
   | 'my_support'
   | 'adm_overview'
   | 'adm_raffles'
+  | 'adm_orders'
   | 'adm_users'
   | 'adm_moderators'
   | 'adm_campaigns'
@@ -68,13 +71,15 @@ type TabId =
 export function WorkspaceView({
   onBackHome,
   onNotify,
+  onRafflesChanged,
 }: {
   onBackHome: () => void;
   onNotify: (type: 'success' | 'error', msg: string) => void;
+  onRafflesChanged?: () => void;
 }) {
   const { firebaseUser, profile, role, permissions } = useAuth();
   const isStaff = role === 'superadmin' || (role === 'moderator' && permissions.length > 0);
-  const [tab, setTab] = useState<TabId>(isStaff ? 'adm_overview' : 'my_overview');
+  const [tab, setTab] = useState<TabId>(isStaff ? 'adm_raffles' : 'my_overview');
   const [loading, setLoading] = useState(true);
   const [userData, setUserData] = useState<UserDataBundle>({
     credits: { uid: '', availableCredits: 0, usedCredits: 0, earnedReferralCredits: 0 },
@@ -128,12 +133,13 @@ export function WorkspaceView({
 
   const adminNavItems: { id: TabId; label: string; icon: typeof LayoutDashboard; show: boolean }[] = [
     { id: 'adm_overview', label: 'Visão geral', icon: LayoutDashboard, show: isStaff },
-    { id: 'adm_raffles', label: 'Rifas & Pedidos', icon: Ticket, show: isStaff },
+    { id: 'adm_raffles', label: 'Rifas (CMS)', icon: Ticket, show: hasPermission(role, permissions, 'visualizar_campanhas') || isStaff },
+    { id: 'adm_orders', label: 'Pedidos da loja', icon: ShoppingBag, show: hasPermission(role, permissions, 'visualizar_pagamentos') || role === 'superadmin' },
     { id: 'adm_users', label: 'Usuários', icon: Users, show: hasPermission(role, permissions, 'visualizar_usuarios') },
     { id: 'adm_moderators', label: 'Moderadores', icon: Shield, show: role === 'superadmin' },
     { id: 'adm_campaigns', label: 'Campanhas', icon: Layers, show: hasPermission(role, permissions, 'visualizar_campanhas') },
     { id: 'adm_referrals', label: 'Indicações & Recompensas', icon: GitBranch, show: hasPermission(role, permissions, 'visualizar_participacoes') },
-    { id: 'adm_pix', label: 'Financeiro / PIX', icon: CreditCard, show: hasPermission(role, permissions, 'visualizar_pagamentos') },
+    { id: 'adm_pix', label: 'Mercado Pago / PIX', icon: CreditCard, show: hasPermission(role, permissions, 'visualizar_pagamentos') },
     { id: 'adm_support', label: 'Suporte', icon: HelpCircle, show: hasPermission(role, permissions, 'responder_suporte') },
     { id: 'adm_audit', label: 'Auditoria', icon: FileText, show: role === 'superadmin' },
     { id: 'adm_settings', label: 'Configurações', icon: Settings, show: role === 'superadmin' },
@@ -159,12 +165,13 @@ export function WorkspaceView({
     my_notifications: 'Notificações',
     my_support: 'Suporte',
     adm_overview: role === 'superadmin' ? 'Painel do Superadmin' : 'Painel do Moderador',
-    adm_raffles: 'Rifas e pedidos da loja',
+    adm_raffles: 'Gerenciamento de rifas',
+    adm_orders: 'Pedidos e reservas',
     adm_users: 'Gestão de usuários',
     adm_moderators: 'Moderadores e permissões',
     adm_campaigns: 'Gestão de campanhas',
     adm_referrals: 'Indicações e recompensas',
-    adm_pix: 'Financeiro e camada PIX',
+    adm_pix: 'Diagnóstico Mercado Pago / PIX',
     adm_support: 'Atendimento de suporte',
     adm_audit: 'Auditoria imutável',
     adm_settings: 'Configurações gerais',
@@ -264,12 +271,36 @@ export function WorkspaceView({
             {tab === 'my_notifications' && <UserNotificationsPanel data={userData} onReload={loadData} />}
             {tab === 'my_support' && <UserSupportPanel data={userData} onReload={loadData} onNotify={onNotify} />}
             {tab === 'adm_overview' && isStaff && <AdminOverviewPanel data={adminData} onReload={loadData} onNotify={onNotify} />}
-            {tab === 'adm_raffles' && isStaff && <AdminRafflesOrdersPanel onNotify={onNotify} />}
-            {tab === 'adm_users' && hasPermission(role, permissions, 'visualizar_usuarios') && <AdminUsersPanel data={adminData} />}
-            {tab === 'adm_moderators' && role === 'superadmin' && <AdminModeratorsPanel data={adminData} onReload={loadData} onNotify={onNotify} />}
+            {tab === 'adm_raffles' && isStaff && (
+              <AdminRafflesCmsPanel
+                onNotify={onNotify}
+                onRafflesChanged={onRafflesChanged}
+                onOpenOrders={
+                  hasPermission(role, permissions, 'visualizar_pagamentos') || role === 'superadmin'
+                    ? () => setTab('adm_orders')
+                    : undefined
+                }
+              />
+            )}
+            {tab === 'adm_orders' && (hasPermission(role, permissions, 'visualizar_pagamentos') || role === 'superadmin') && (
+              <AdminOrdersCmsPanel onNotify={onNotify} />
+            )}
+            {tab === 'adm_users' && hasPermission(role, permissions, 'visualizar_usuarios') && (
+              <AdminUsersCmsPanel users={adminData.users} onReload={loadData} onNotify={onNotify} />
+            )}
+            {tab === 'adm_moderators' && role === 'superadmin' && (
+              <AdminModeratorsCmsPanel
+                users={adminData.users}
+                moderators={adminData.moderators}
+                onReload={loadData}
+                onNotify={onNotify}
+              />
+            )}
             {tab === 'adm_campaigns' && hasPermission(role, permissions, 'visualizar_campanhas') && <AdminCampaignsPanel data={adminData} onReload={loadData} onNotify={onNotify} />}
             {tab === 'adm_referrals' && hasPermission(role, permissions, 'visualizar_participacoes') && <AdminReferralsPanel data={adminData} onReload={loadData} onNotify={onNotify} />}
-            {tab === 'adm_pix' && hasPermission(role, permissions, 'visualizar_pagamentos') && <AdminPixPanel />}
+            {tab === 'adm_pix' && hasPermission(role, permissions, 'visualizar_pagamentos') && (
+              <AdminMercadoPagoDiagnosticsPanel onNotify={onNotify} />
+            )}
             {tab === 'adm_support' && hasPermission(role, permissions, 'responder_suporte') && <AdminSupportPanel data={adminData} onReload={loadData} onNotify={onNotify} />}
             {tab === 'adm_audit' && role === 'superadmin' && <AdminAuditPanel data={adminData} />}
             {tab === 'adm_settings' && role === 'superadmin' && <AdminSettingsPanel onNotify={onNotify} />}

@@ -10,7 +10,6 @@ import { ReferralLandingView } from './components/ReferralLandingView';
 import { WorkspaceView } from './components/WorkspaceView';
 import { AuthModal } from './components/AuthModal';
 import { ToastNotice } from './components/ui/Primitives';
-import { INITIAL_RAFFLES } from './lib/raffleCatalog';
 import {
   loadActiveReservation,
   saveActiveReservation,
@@ -19,19 +18,13 @@ import {
 } from './lib/holderKey';
 import type { RaffleOrder } from './domain/raffles';
 
-function fallbackRaffles(): SharedRaffleWithMetrics[] {
-  return INITIAL_RAFFLES.map((r) => ({
-    ...r,
-    metrics: { sold: 0, reserved: 0, available: r.totalNumbers, progressPercent: 0 },
-  }));
-}
-
 function MajesticShell() {
   const { firebaseUser, role, permissions } = useAuth();
   const isStaff = role === 'superadmin' || (role === 'moderator' && permissions.length > 0);
   const [view, setView] = useState<AppView>('home');
-  const [raffles, setRaffles] = useState<SharedRaffleWithMetrics[]>(fallbackRaffles);
+  const [raffles, setRaffles] = useState<SharedRaffleWithMetrics[]>([]);
   const [loadingRaffles, setLoadingRaffles] = useState(true);
+  const [catalogError, setCatalogError] = useState<string | null>(null);
   const [selectedRaffleSlug, setSelectedRaffleSlug] = useState<string>('');
   const [cart, setCart] = useState<ActiveReservationCart | null>(() => loadActiveReservation());
   const [pendingOrder, setPendingOrder] = useState<RaffleOrder | null>(null);
@@ -45,16 +38,16 @@ function MajesticShell() {
   }, []);
 
   const loadRaffles = useCallback(async () => {
+    setCatalogError(null);
     try {
       const res = await fetch('/api/raffles');
-      if (res.ok) {
-        const data = (await res.json()) as { raffles?: SharedRaffleWithMetrics[] };
-        if (data.raffles && data.raffles.length > 0) {
-          setRaffles(data.raffles);
-        }
+      if (!res.ok) {
+        throw new Error('Não foi possível consultar o catálogo no servidor.');
       }
-    } catch {
-      // Keep fallback demo catalog if network temporarily unavailable
+      const data = (await res.json()) as { raffles?: SharedRaffleWithMetrics[] };
+      setRaffles(Array.isArray(data.raffles) ? data.raffles : []);
+    } catch (err) {
+      setCatalogError(err instanceof Error ? err.message : 'Erro ao carregar catálogo.');
     } finally {
       setLoadingRaffles(false);
     }
@@ -193,9 +186,12 @@ function MajesticShell() {
           <StorefrontHome
             raffles={raffles}
             loading={loadingRaffles}
+            catalogError={catalogError}
+            isStaff={isStaff}
             onSelectRaffle={openRaffle}
             onOpenAuth={() => setAuthOpen(true)}
             onOpenAccount={openAccount}
+            onOpenAdmin={openAdmin}
           />
         )}
 
@@ -248,7 +244,11 @@ function MajesticShell() {
 
         {view === 'admin' && (
           firebaseUser && isStaff ? (
-            <WorkspaceView onBackHome={navigateHome} onNotify={notify} />
+            <WorkspaceView
+              onBackHome={navigateHome}
+              onNotify={notify}
+              onRafflesChanged={loadRaffles}
+            />
           ) : (
             <div className="max-w-xl mx-auto px-5 py-20 text-center space-y-4">
               <h1 className="font-display text-3xl text-[#F8FAFC]">Área restrita</h1>

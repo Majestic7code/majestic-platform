@@ -302,40 +302,133 @@
         "regulationText": { "type": "string", "maxLength": 5000 },
         "reservationMinutes": { "type": "integer" },
         "featured": { "type": "boolean" },
-        "status": { "type": "string", "enum": ["active", "coming_soon", "paused", "finished", "archived"] },
+        "isPublic": { "type": "boolean" },
+        "status": { "type": "string", "enum": ["draft", "active", "coming_soon", "paused", "finished", "archived"] },
         "complianceApproved": { "type": "boolean" },
         "livePaymentsEnabled": { "type": "boolean" },
         "referralEnabled": { "type": "boolean" },
         "referralCreditsPerValid": { "type": "integer" },
         "referralMaxPerUser": { "type": "integer" },
         "isDemoData": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["id", "slug", "title", "pricePerNumberCents", "totalNumbers", "status", "complianceApproved", "livePaymentsEnabled", "isDemoData", "updatedAt"]
     },
+    "RaffleNumber": {
+      "title": "RaffleNumber",
+      "description": "Atomic per-number reservation/sold record containing zero raw PII.",
+      "type": "object",
+      "properties": {
+        "number": { "type": "integer" },
+        "state": { "type": "string", "enum": ["reserved", "sold"] },
+        "holderHash": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
+        "reservedUntil": { "type": "string", "format": "date-time" },
+        "orderId": { "type": "string", "maxLength": 128 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["number", "state", "holderHash", "updatedAt"]
+    },
     "RaffleOrder": {
       "title": "RaffleOrder",
-      "description": "Consumer raffle order record (sandbox until legal/provider approval).",
+      "description": "Consumer raffle order record (masked CPF, official Mercado Pago PIX metadata, event history).",
       "type": "object",
       "properties": {
         "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "raffleId": { "type": "string", "minLength": 1, "maxLength": 128 },
         "raffleTitle": { "type": "string", "minLength": 2, "maxLength": 160 },
-        "buyerUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "buyerUid": { "type": "string", "maxLength": 128 },
         "buyerName": { "type": "string", "minLength": 3, "maxLength": 120 },
         "buyerEmail": { "type": "string", "format": "email", "maxLength": 180 },
+        "buyerPhone": { "type": "string", "maxLength": 32 },
+        "buyerCpfMasked": { "type": "string", "maxLength": 20 },
+        "cpfHash": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
+        "holderHash": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
         "numbers": { "type": "array", "description": "Selected ticket numbers (1..50)." },
         "unitPriceCents": { "type": "integer" },
         "totalCents": { "type": "integer" },
-        "status": { "type": "string", "enum": ["awaiting_payment", "paid", "expired", "cancelled", "refunded"] },
+        "status": {
+          "type": "string",
+          "enum": ["awaiting_payment", "paid", "expired", "cancelled", "refunded", "rejected", "needs_refund_or_review"]
+        },
+        "paymentProvider": { "type": "string", "enum": ["mercadopago"] },
+        "paymentStatus": { "type": "string", "enum": ["pending", "approved", "rejected", "cancelled", "refunded", "expired"] },
+        "mpPaymentId": { "type": "string", "maxLength": 64 },
+        "mpExternalReference": { "type": "string", "maxLength": 64 },
+        "mpEnvironment": { "type": "string", "enum": ["test", "production"] },
+        "mpQrCode": { "type": "string", "maxLength": 1024 },
+        "mpQrCodeBase64": { "type": "string", "maxLength": 65536 },
+        "mpTicketUrl": { "type": "string", "maxLength": 500 },
+        "mpExpiresAt": { "type": "string", "format": "date-time" },
+        "mpStatusDetail": { "type": "string", "maxLength": 120 },
+        "idempotencyKey": { "type": "string", "maxLength": 128 },
+        "paymentExceptionReason": { "type": "string", "maxLength": 400 },
+        "processedEventIds": { "type": "array", "description": "Processed webhook/reconciliation event IDs for idempotency." },
+        "referralRewardGranted": { "type": "boolean" },
         "isSandbox": { "type": "boolean" },
-        "pixCode": { "type": "string", "maxLength": 500 },
+        "pixCode": { "type": "string", "maxLength": 1024 },
         "externalTxId": { "type": "string", "maxLength": 64 },
         "expiresAt": { "type": "string", "format": "date-time" },
+        "paidAt": { "type": "string", "format": "date-time" },
         "createdAt": { "type": "string", "format": "date-time" },
-        "referralCode": { "type": "string", "maxLength": 24 }
+        "updatedAt": { "type": "string", "format": "date-time" },
+        "referralCode": { "type": "string", "maxLength": 24 },
+        "events": { "type": "array", "description": "Order event audit trail." }
       },
-      "required": ["id", "raffleId", "raffleTitle", "buyerUid", "buyerName", "buyerEmail", "numbers", "unitPriceCents", "totalCents", "status", "isSandbox", "externalTxId", "createdAt"]
+      "required": ["id", "raffleId", "raffleTitle", "buyerName", "buyerEmail", "numbers", "unitPriceCents", "totalCents", "status", "isSandbox", "externalTxId", "createdAt"]
+    },
+    "WebhookEvent": {
+      "title": "WebhookEvent",
+      "description": "Immutable Mercado Pago webhook receipt & audit log (server write only).",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 120 },
+        "eventId": { "type": "string", "maxLength": 120 },
+        "provider": { "type": "string", "enum": ["mercadopago"] },
+        "paymentId": { "type": "string", "maxLength": 64 },
+        "orderId": { "type": "string", "maxLength": 128 },
+        "action": { "type": "string", "maxLength": 80 },
+        "type": { "type": "string", "maxLength": 60 },
+        "signatureValid": { "type": "boolean" },
+        "result": { "type": "string", "maxLength": 60 },
+        "detail": { "type": "string", "maxLength": 400 },
+        "receivedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "eventId", "provider", "paymentId", "signatureValid", "result", "receivedAt"]
+    },
+    "PaymentException": {
+      "title": "PaymentException",
+      "description": "Auditable exception raised when a payment is approved after reservation expiry and numbers are no longer available.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 120 },
+        "orderId": { "type": "string", "maxLength": 128 },
+        "raffleId": { "type": "string", "maxLength": 128 },
+        "mpPaymentId": { "type": "string", "maxLength": 64 },
+        "externalReference": { "type": "string", "maxLength": 64 },
+        "code": { "type": "string", "enum": ["approved_after_expiration", "approved_after_refund"] },
+        "amountCents": { "type": "integer" },
+        "conflictNumbers": { "type": "array" },
+        "reason": { "type": "string", "maxLength": 500 },
+        "status": { "type": "string", "enum": ["open", "resolved", "refunded"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "orderId", "raffleId", "mpPaymentId", "externalReference", "code", "amountCents", "status", "createdAt"]
+    },
+    "MpDiagnostics": {
+      "title": "MpDiagnostics",
+      "description": "Server-maintained Mercado Pago diagnostics summary without any secret values.",
+      "type": "object",
+      "properties": {
+        "lastWebhookAt": { "type": "string", "format": "date-time" },
+        "lastWebhookResult": { "type": "string", "maxLength": 120 },
+        "lastReconciliationAt": { "type": "string", "format": "date-time" },
+        "lastReconciliationChecked": { "type": "integer" },
+        "lastReconciliationUpdated": { "type": "integer" },
+        "lastReconciliationErrors": { "type": "integer" },
+        "recentErrors": { "type": "array" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      }
     }
   },
   "firestore": {
@@ -355,6 +448,10 @@
     "/audit_logs/{logId}": { "schema": { "$ref": "#/entities/AuditLog" }, "description": "Immutable administrative audit logs." },
     "/system_settings/{settingId}": { "schema": { "$ref": "#/entities/SystemSetting" }, "description": "White-label branding and global settings." },
     "/raffles/{raffleId}": { "schema": { "$ref": "#/entities/Raffle" }, "description": "Online raffle catalog entries." },
-    "/raffle_orders/{orderId}": { "schema": { "$ref": "#/entities/RaffleOrder" }, "description": "Consumer raffle orders (no client-side payment approval)." }
+    "/raffles/{raffleId}/numbers/{numId}": { "schema": { "$ref": "#/entities/RaffleNumber" }, "description": "Atomic per-number reservation documents." },
+    "/raffle_orders/{orderId}": { "schema": { "$ref": "#/entities/RaffleOrder" }, "description": "Consumer raffle orders (no client-side payment approval)." },
+    "/webhook_events/{eventId}": { "schema": { "$ref": "#/entities/WebhookEvent" }, "description": "Immutable Mercado Pago webhook event history." },
+    "/payment_exceptions/{exceptionId}": { "schema": { "$ref": "#/entities/PaymentException" }, "description": "Post-expiration approved payment conflict records for admin review/refund." },
+    "/mp_diagnostics/{docId}": { "schema": { "$ref": "#/entities/MpDiagnostics" }, "description": "Non-secret Mercado Pago diagnostic metrics." }
   }
 }

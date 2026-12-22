@@ -6,6 +6,9 @@ on:
   pull_request:
     branches: [main]
 
+permissions:
+  contents: read
+
 jobs:
   quality-and-security:
     runs-on: ubuntu-latest
@@ -13,29 +16,48 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Setup Node.js
+      - name: Setup Node.js 22
         uses: actions/setup-node@v4
         with:
           node-version: '22'
           cache: 'npm'
 
-      - name: Clean install
+      - name: Clean install (package-lock.json)
         run: npm ci
 
-      - name: Typecheck
+      - name: TypeScript typecheck
         run: npm run typecheck
 
-      - name: Lint Firestore Security Rules
+      - name: ESLint (Firestore security rules)
         run: npm run lint:rules
 
-      - name: Unit Tests
+      - name: Automated unit & authorization tests
         run: npm test
 
-      - name: Secret Scan
-        run: npm run security:scan
-
-      - name: Dependency Audit
+      - name: Dependency security audit
         run: npm audit --audit-level=high
 
-      - name: Production Build
+      - name: Secret scanner
+        run: npm run security:scan
+
+      - name: Production build (client + server)
         run: npm run build
+
+      - name: Production server smoke test
+        env:
+          NODE_ENV: production
+          PORT: '3100'
+        run: |
+          node dist-server/server.js &
+          SERVER_PID=$!
+          trap "kill $SERVER_PID 2>/dev/null || true" EXIT
+          for i in $(seq 1 20); do
+            if curl -sf http://127.0.0.1:3100/api/health >/dev/null; then
+              break
+            fi
+            sleep 0.5
+          done
+          curl -sf http://127.0.0.1:3100/api/health | grep -q '"persistence":"firestore"'
+          curl -sf http://127.0.0.1:3100/admin | grep -q 'id="root"'
+          test "$(curl -s -o /dev/null -w '%{http_code}' -X POST http://127.0.0.1:3100/api/pix/charges -H 'Content-Type: application/json' -d '{}')" = "403"
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:3100/api/admin/raffles)" = "401"

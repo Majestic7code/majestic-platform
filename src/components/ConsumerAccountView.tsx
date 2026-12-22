@@ -2,7 +2,11 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { ArrowLeft, Shield, Ticket, UserCheck, GitBranch, HelpCircle } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { formatBrlFromCents, formatTicketNumber, type RaffleOrder } from '../domain/raffles';
-import { getOrCreateHolderKey } from '../lib/holderKey';
+import {
+  getOrCreateHolderKey,
+  loadLocalSessionOrders,
+  type LocalGuestOrderSummary,
+} from '../lib/holderKey';
 import {
   fetchUserDashboardData,
   fetchUserRaffleOrders,
@@ -35,7 +39,7 @@ export function ConsumerAccountView({
   const isStaff = role === 'superadmin' || (role === 'moderator' && permissions.length > 0);
   const [tab, setTab] = useState<AccountTab>('orders');
   const [loading, setLoading] = useState(true);
-  const [sessionOrders, setSessionOrders] = useState<RaffleOrder[]>([]);
+  const [sessionOrders, setSessionOrders] = useState<LocalGuestOrderSummary[]>([]);
   const [cloudOrders, setCloudOrders] = useState<PersistedRaffleOrderRecord[]>([]);
   const [userData, setUserData] = useState<UserDataBundle>({
     credits: { uid: '', availableCredits: 0, usedCredits: 0, earnedReferralCredits: 0 },
@@ -49,18 +53,28 @@ export function ConsumerAccountView({
   const loadAccount = useCallback(async () => {
     setLoading(true);
     try {
-      const apiRes = await fetch('/api/orders', { headers: { 'x-holder-key': holderKey } });
-      if (apiRes.ok) {
-        const data = (await apiRes.json()) as { orders?: RaffleOrder[] };
-        setSessionOrders(data.orders || []);
+      setSessionOrders(loadLocalSessionOrders());
+      const headers: Record<string, string> = { 'x-holder-key': holderKey };
+      if (firebaseUser) {
+        try {
+          headers.Authorization = `Bearer ${await firebaseUser.getIdToken()}`;
+        } catch {
+          // Proceed with Firestore SDK query below
+        }
       }
       if (firebaseUser) {
-        const [u, orders] = await Promise.all([
+        const [apiRes, u, orders] = await Promise.all([
+          fetch('/api/orders', { headers }).catch(() => null),
           fetchUserDashboardData(firebaseUser.uid),
           fetchUserRaffleOrders(firebaseUser.uid),
         ]);
+        let apiOrders: PersistedRaffleOrderRecord[] = [];
+        if (apiRes && apiRes.ok) {
+          const data = (await apiRes.json()) as { orders?: PersistedRaffleOrderRecord[] };
+          apiOrders = Array.isArray(data.orders) ? data.orders : [];
+        }
         setUserData(u);
-        setCloudOrders(orders);
+        setCloudOrders([...orders, ...apiOrders]);
       }
     } catch {
       onNotify('error', 'Não foi possível atualizar seu histórico agora.');
@@ -74,15 +88,18 @@ export function ConsumerAccountView({
   }, [loadAccount]);
 
   const combinedOrders = useMemo(() => {
-    const byId = new Map<string, PersistedRaffleOrderRecord | RaffleOrder>();
-    for (const o of cloudOrders) byId.set(o.id, o);
+    const byId = new Map<string, PersistedRaffleOrderRecord | LocalGuestOrderSummary>();
     for (const o of sessionOrders) byId.set(o.id, o);
+    for (const o of cloudOrders) byId.set(o.id, o);
     return Array.from(byId.values());
   }, [cloudOrders, sessionOrders]);
 
   const statusTone = (status: RaffleOrder['status']) => {
     if (status === 'paid') return { tone: 'success' as const, label: 'Pago' };
-    if (status === 'awaiting_payment') return { tone: 'warning' as const, label: 'Aguardando pagamento' };
+    if (status === 'awaiting_payment') return { tone: 'warning' as const, label: 'Aguardando PIX' };
+    if (status === 'needs_refund_or_review') return { tone: 'danger' as const, label: 'Em revisão / estorno' };
+    if (status === 'rejected') return { tone: 'danger' as const, label: 'Recusado' };
+    if (status === 'refunded') return { tone: 'danger' as const, label: 'Estornado' };
     return { tone: 'danger' as const, label: status === 'expired' ? 'Expirado' : 'Cancelado' };
   };
 

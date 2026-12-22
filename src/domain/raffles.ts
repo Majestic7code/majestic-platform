@@ -1,4 +1,13 @@
-export type RaffleStatus = 'active' | 'coming_soon' | 'paused' | 'finished' | 'archived';
+export type RaffleStatus = 'draft' | 'active' | 'coming_soon' | 'paused' | 'finished' | 'archived';
+
+export const RAFFLE_STATUS_LABELS: Record<RaffleStatus, string> = {
+  draft: 'Rascunho',
+  active: 'Publicada',
+  coming_soon: 'Em breve',
+  paused: 'Pausada',
+  finished: 'Finalizada',
+  archived: 'Arquivada',
+};
 
 export type RaffleNumberState = 'available' | 'reserved' | 'sold';
 
@@ -19,6 +28,7 @@ export interface RaffleEntity {
   regulationText: string;
   reservationMinutes: number;
   featured: boolean;
+  isPublic?: boolean;
   status: RaffleStatus;
   complianceApproved: boolean;
   livePaymentsEnabled: boolean;
@@ -26,6 +36,8 @@ export interface RaffleEntity {
   referralCreditsPerValid: number;
   referralMaxPerUser: number;
   isDemoData: boolean;
+  createdAt?: string;
+  updatedAt?: string;
 }
 
 export interface NumberReservation {
@@ -41,6 +53,35 @@ export interface RaffleOrderItem {
   unitPriceCents: number;
 }
 
+export interface OrderEventRecord {
+  type:
+    | 'order_created'
+    | 'mp_charge_created'
+    | 'mp_webhook_received'
+    | 'payment_approved'
+    | 'payment_rejected'
+    | 'payment_cancelled'
+    | 'payment_refunded'
+    | 'payment_exception'
+    | 'reconciliation_checked'
+    | 'referral_reward_granted'
+    | 'expired'
+    | 'cancelled'
+    | 'note';
+  summary: string;
+  actor: string;
+  createdAt: string;
+}
+
+export type RaffleOrderStatus =
+  | 'awaiting_payment'
+  | 'paid'
+  | 'expired'
+  | 'cancelled'
+  | 'refunded'
+  | 'rejected'
+  | 'needs_refund_or_review';
+
 export interface RaffleOrder {
   id: string;
   raffleId: string;
@@ -48,18 +89,88 @@ export interface RaffleOrder {
   buyerUid?: string;
   buyerName: string;
   buyerCpf: string;
+  buyerCpfMasked?: string;
   buyerPhone: string;
   buyerEmail: string;
   numbers: number[];
   unitPriceCents: number;
   totalCents: number;
-  status: 'awaiting_payment' | 'paid' | 'expired' | 'cancelled' | 'refunded';
+  status: RaffleOrderStatus;
+  paymentProvider?: 'mercadopago';
+  paymentStatus?: 'pending' | 'approved' | 'rejected' | 'cancelled' | 'refunded' | 'expired';
+  mpPaymentId?: string;
+  mpExternalReference?: string;
+  mpEnvironment?: 'test' | 'production';
+  mpQrCode?: string;
+  mpQrCodeBase64?: string;
+  mpTicketUrl?: string;
+  mpExpiresAt?: string;
+  mpStatusDetail?: string;
+  idempotencyKey?: string;
+  paymentExceptionReason?: string;
+  processedEventIds?: string[];
+  referralRewardGranted?: boolean;
   isSandbox: boolean;
   pixCode: string;
   externalTxId: string;
   expiresAt: string;
   createdAt: string;
+  updatedAt?: string;
+  paidAt?: string;
   referralCode?: string;
+  events?: OrderEventRecord[];
+}
+
+export function maskCpf(raw: string): string {
+  const d = raw.replace(/\D/g, '');
+  if (d.length !== 11) return '***.***.***-**';
+  return `***.${d.slice(3, 6)}.${d.slice(6, 9)}-**`;
+}
+
+export function buildRaffleSlug(title: string): string {
+  return title
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 80);
+}
+
+export const ALLOWED_IMAGE_MIME_TYPES = ['image/jpeg', 'image/png', 'image/webp'] as const;
+export const MAX_IMAGE_SIZE_BYTES = 5 * 1024 * 1024; // 5 MB
+
+export function validateImageFileMeta(file: { type: string; size: number }): { ok: true } | { ok: false; error: string } {
+  if (!ALLOWED_IMAGE_MIME_TYPES.includes(file.type as (typeof ALLOWED_IMAGE_MIME_TYPES)[number])) {
+    return { ok: false, error: 'Formato inválido. Envie apenas imagens JPG, PNG ou WebP.' };
+  }
+  if (!Number.isFinite(file.size) || file.size <= 0) {
+    return { ok: false, error: 'Arquivo de imagem vazio.' };
+  }
+  if (file.size > MAX_IMAGE_SIZE_BYTES) {
+    return { ok: false, error: 'Imagem muito grande. Tamanho máximo permitido: 5 MB.' };
+  }
+  return { ok: true };
+}
+
+export function canDeleteRaffle(stats: {
+  orderCount: number;
+  soldCount: number;
+  activeReservedCount: number;
+}): { allowed: true } | { allowed: false; reason: string } {
+  if (stats.orderCount > 0) {
+    return {
+      allowed: false,
+      reason: `Não é possível excluir: esta rifa possui ${stats.orderCount} pedido(s) registrado(s). Use Arquivar para preservar o histórico.`,
+    };
+  }
+  if (stats.soldCount > 0 || stats.activeReservedCount > 0) {
+    return {
+      allowed: false,
+      reason: `Não é possível excluir: existem ${stats.soldCount} cota(s) vendida(s) e ${stats.activeReservedCount} reserva(s) ativa(s). Use Arquivar.`,
+    };
+  }
+  return { allowed: true };
 }
 
 export function formatBrlFromCents(cents: number): string {

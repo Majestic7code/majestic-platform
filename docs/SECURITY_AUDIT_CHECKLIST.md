@@ -1,18 +1,21 @@
-# Relatório de Segurança e Verificações — MAJESTIC
+# Checklist de Auditoria de Segurança e Produção — MAJESTIC
 
-## Salvaguardas Implementadas
+Última atualização: 2026-12-22
 
-1. **Conta SUPERADMIN única e protegida**: somente `majestic7code@gmail.com` com `email_verified == true` acessa privilégios de proprietário. Não há elevação de privilégios pelo navegador.
-2. **RBAC Granular (15 permissões)**: moderadores possuem apenas os módulos autorizados e não conseguem conceder permissões superiores ou alterar as próprias regras.
-3. **Isolamento de PII**: `users/{uid}/private/info` bloqueado para terceiros e para listagens em massa.
-4. **Ledger e Auditoria Imutáveis**: `update` e `delete` proibidos para todas as contas em `credit_ledger` e `audit_logs`.
-5. **Segurança Financeira PIX**: HMAC-SHA256 com comparação em tempo constante (`timingSafeEqualHex`), idempotência por `eventId`, conferência de valor e expiração, e bloqueio no servidor para campanhas sem documentação aprovada.
-6. **Sanitização**: proteção contra URLs perigosas (`javascript:` / `data:`) e neutralização de fórmulas em exportação CSV.
-7. **Pipeline CI e Scanner de Segredos**: workflow `.github/workflows/ci.yml` e script `scripts/secret-scan.mjs`.
+## Verificações Automatizadas (CI)
+- `npm ci` — instalação determinística via `package-lock.json`
+- `npm run typecheck` — verificação estrita TypeScript (`tsc --noEmit`)
+- `npm run lint:rules` — `@firebase/eslint-plugin-security-rules` sobre `firestore.rules`
+- `npm test` — testes unitários e de integração (`node:test` via `tsx`) incluindo fluxo Mercado Pago PIX, assinatura `x-signature`, conciliação, exceção pós-expiração e idempotência
+- `npm audit --audit-level=high` — auditoria de vulnerabilidades em dependências
+- `npm run security:scan` — varredura contra vazamento de chaves/tokens (`MP_ACCESS_TOKEN`, `APP_USR-*`, chaves privadas, `.env`)
+- `npm run build` — build completo cliente (`dist/`) + servidor (`dist-server/server.js`)
 
-## Pendências Externas para Produção
-
-- **GitHub (`Majestic7code/majestic-platform`)**: conectar a conta GitHub no painel do AI Studio para sincronizar/publicar o código no repositório.
-- **Autenticação por E-mail/Senha**: ativar o provedor `Email/Password` no Firebase Console caso deseje utilizar cadastro por senha além do Login com Google já ativo.
-- **Gateways PIX**: homologar conta jurídica/atividade e configurar variáveis reais (`ASAAS_*`, `EFI_*` ou `MERCADOPAGO_*`) no ambiente do servidor antes de habilitar cobranças.
-- **PostgreSQL / Supabase (opcional)**: aplicar `migrations/001_initial_schema.sql` e `002_rls_and_functions.sql` caso opte por migrar do Firestore para banco relacional dedicado.
+## Pontos Críticos de Segurança & Pendências Externas
+- **Integração PIX exclusiva Mercado Pago:** adaptadores legados (`Asaas`, `Efí Bank`) e gerador local de QR Code fictício foram removidos. Quando `MP_ACCESS_TOKEN` não está configurado, o checkout retorna `HTTP 503 (MP_NOT_CONFIGURED)`.
+- **Assinatura e verificação dupla do webhook:** `/api/pix/webhooks/mercadopago` valida `x-signature` via HMAC-SHA256 (`timingSafeEqualHex`) e consulta diretamente `GET /v1/payments/{id}` antes de confirmar pedidos.
+- **Baixa definitiva no Firestore (`FIREBASE_SERVICE_ACCOUNT_JSON`):** sem conta de serviço configurada no servidor (Render), o webhook valida a assinatura e responde explicitamente `HTTP 501 (SERVER_ADMIN_AUTH_MISSING)`.
+- **Proteção contra dupla venda:** pagamentos aprovados após expiração cujas cotas já foram adquiridas por outro comprador **não sobrescrevem** o número vendido; geram exceção auditável em `payment_exceptions` (`needs_refund_or_review`).
+- **Indicações e créditos:** recompensas são lançadas no `credit_ledger` imutável **somente após pagamento aprovado** e com chave idempotente (`ref_order_<orderId>`).
+- **Conformidade regulatória:** confirmar expressamente autorização legal e elegibilidade da conta `METALBRAS METALURGICA LTDA` (CNPJ `52.858.764/0001-16`) nos termos do Mercado Pago antes de usar `MP_ENVIRONMENT=production`.
+- **Firebase Storage (`storage.rules`):** inicializar o bucket no Firebase Console e publicar `storage.rules` para habilitar uploads reais de imagens do CMS.

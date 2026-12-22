@@ -12,6 +12,7 @@ import {
   type ActiveReservationCart,
   type SharedRaffleWithMetrics,
 } from '../lib/holderKey';
+import { useAuth } from '../context/AuthContext';
 
 interface ServerNumberCell {
   number: number;
@@ -38,6 +39,7 @@ export function NumberSelectorGrid({
   onReserved: (cart: ActiveReservationCart) => void;
   onNotify: (type: 'success' | 'error', msg: string) => void;
 }) {
+  const { firebaseUser } = useAuth();
   const holderKey = useMemo(() => getOrCreateHolderKey(), []);
   const [cells, setCells] = useState<ServerNumberCell[]>([]);
   const [loading, setLoading] = useState(true);
@@ -132,9 +134,17 @@ export function NumberSelectorGrid({
     setReserving(true);
     setConflictError(null);
     try {
+      const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+      if (firebaseUser) {
+        try {
+          headers.Authorization = `Bearer ${await firebaseUser.getIdToken()}`;
+        } catch {
+          // Keep holderKey fallback
+        }
+      }
       const res = await fetch(`/api/raffles/${encodeURIComponent(raffle.id)}/reserve`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers,
         body: JSON.stringify({ numbers: selected, holderKey }),
       });
       const body = (await res.json()) as {

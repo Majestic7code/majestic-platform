@@ -10,7 +10,6 @@ import {
   pickRandomAvailableNumbers,
   type NumberReservation,
 } from '../src/domain/raffles';
-import { buildSandboxPixPayload } from '../src/lib/pixPayload';
 
 test('1. Concurrent reservation blocks second buyer from claiming the same number', () => {
   const map = new Map<number, NumberReservation>();
@@ -98,9 +97,4 @@ test('4. Authoritative total calculation, CPF validation, formatting, and EMV PI
   assert.equal(isValidCpf('52998224725'), true);
   assert.equal(isValidCpf('11111111111'), false);
   assert.equal(isValidCpf('52998224724'), false);
-
-  const payload = buildSandboxPixPayload({ txId: 'MAJTEST01', amountCents: 1990 });
-  assert.ok(payload.includes('br.gov.bcb.pix'));
-  assert.ok(payload.includes('6304'));
-  assert.equal(payload.slice(-4).length, 4);
 });

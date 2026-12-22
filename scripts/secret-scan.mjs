@@ -7,9 +7,11 @@ const IGNORE_FILES = new Set(['firebase-applet-config.json', 'package-lock.json'
 
 const PATTERNS = [
   { name: 'Private Key Block', regex: /-----BEGIN (RSA |EC |OPENSSH )?PRIVATE KEY-----/ },
+  { name: 'Service Account Private Key Field', regex: /"private_key"\s*:\s*"-----BEGIN/ },
   { name: 'GitHub Token', regex: /gh[pousr]_[A-Za-z0-9_]{36,}/ },
   { name: 'AWS Access Key', regex: /AKIA[0-9A-Z]{16}/ },
   { name: 'Stripe Secret Key', regex: /sk_(live|test)_[A-Za-z0-9]{20,}/ },
+  { name: 'Mercado Pago Production Token', regex: /APP_USR-[0-9]{8,}-[0-9]{6}-[a-f0-9]{20,}-[0-9]+/ },
   { name: 'Supabase Service Role JWT', regex: /eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9\.[A-Za-z0-9_-]{30,}\.[A-Za-z0-9_-]{20,}/ },
 ];
 

@@ -951,44 +951,6 @@ export function AdminSupportPanel({
   );
 }
 
-export function AdminPixPanel() {
-  const [pix, setPix] = useState<{
-    activeProvider: string;
-    providers: { id: string; name: string; configured: boolean; missingVars: string[]; notes: string }[];
-  } | null>(null);
-
-  useEffect(() => {
-    fetch('/api/config/public')
-      .then((r) => r.json())
-      .then((d) => setPix(d.pix))
-      .catch(() => setPix(null));
-  }, []);
-
-  return (
-    <div className="space-y-4">
-      <div className="bg-[#0A101D] border border-[#D4AF37]/30 p-5 text-xs text-[#CBD5E1]">
-        Nenhuma credencial financeira é armazenada no navegador. Quando faltam variáveis de ambiente no
-        servidor, os adaptadores permanecem em estado pendente de configuração.
-      </div>
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-        {(pix?.providers || []).map((p) => (
-          <div key={p.id} className="bg-[#0A101D] border border-white/10 p-5 space-y-3">
-            <div className="flex items-center justify-between gap-2">
-              <h3 className="text-sm font-semibold text-[#F8FAFC]">{p.name}</h3>
-              <InlineStatus tone={p.configured ? 'success' : 'warning'} label={p.configured ? 'Ativo' : 'Pendente'} />
-            </div>
-            <p className="text-xs text-[#94A3B8]">{p.notes}</p>
-            {p.missingVars.length > 0 && (
-              <p className="text-[11px] font-mono text-[#64748B]">
-                Pendente: {p.missingVars.join(', ')}
-              </p>
-            )}
-          </div>
-        ))}
-      </div>
-    </div>
-  );
-}
 
 export function AdminRafflesOrdersPanel({
   onNotify,

@@ -1,32 +1,36 @@
-# MAJESTIC — Plataforma de Campanhas
+# MAJESTIC — Plataforma de Rifas Online
 
-Plataforma Full Stack modular desenvolvida com React, TypeScript, Express, Tailwind CSS v4 e persistência ativa em **Firebase Firestore** com regras de segurança auditadas, acompanhada de migrations completas em **PostgreSQL** (`migrations/`).
+Aplicação Full Stack modular em **Node.js (>=20)**, **Express**, **React 19**, **Vite**, **Tailwind CSS v4** e persistência exclusiva em **Firebase Firestore**.
 
-## Estrutura do Projeto
+## Arquitetura
 
-- `src/domain/` — Lógica pura e testável (RBAC/Superadmin, campanhas, indicações antifraude, ledger de créditos imutável, reconciliação PIX e sanitização Zod/CSV).
-- `src/components/` — Interface premium em azul-marinho, preto obsidiana e dourado (vitrine pública, rota `/indicar/:code`, painel do usuário, painel de moderadores e painel do SUPERADMIN).
-- `src/lib/` — Integração Firebase, serviços Firestore transacionais e dados iniciais.
-- `server.ts` / `server/pixGateways.ts` — Backend Express com rate limiting, headers de segurança e camada PIX desacoplada (Asaas, Efí Bank e Mercado Pago).
-- `firestore.rules` / `firebase-blueprint.json` — Regras de segurança hardened e esquema de dados.
-- `migrations/` — Esquema PostgreSQL completo (25 tabelas, RLS e triggers de imutabilidade).
-- `tests/` — Testes automatizados cobrindo RBAC, Superadmin único, indicações, ledger e PIX.
-- `.github/workflows/ci.yml` — Pipeline de integração contínua.
+- `src/domain/` — Regras puras testáveis (RBAC/Superadmin, rifas, reservas, CPF, slug, upload, indicações, ledger imutável, PIX e sanitização).
+- `src/components/` — Loja pública (`StorefrontHome`, `RaffleDetailView`, `CheckoutView`, `ConsumerAccountView`) e CMS administrativo (`src/components/workspace/`).
+- `server.ts` / `server/firestoreRest.ts` / `server/mercadoPago.ts` / `server/firebaseServiceAuth.ts` — Servidor Express compilado para `dist-server/server.js`, sem banco em memória, usando transações REST do Firestore e integração PIX oficial exclusiva do Mercado Pago. Consulte `docs/MERCADO_PAGO_SETUP.md`.
+- `firestore.rules` / `storage.rules` / `firebase-blueprint.json` — Regras de segurança prontas para publicação.
+- `render.yaml` — Blueprint de deploy para o Render.
+- `.github/workflows/ci.yml` — Pipeline CI (`npm ci`, typecheck, ESLint, testes, `npm audit`, secret scan, build e smoke test).
 
-## Scripts Disponíveis
+## Scripts Node.js
 
 ```bash
-npm run dev           # Inicia o servidor Express + Vite na porta 3000
-npm run typecheck     # Verificação rigorosa de tipagem TypeScript
-npm run lint:rules    # Auditoria ESLint nas regras do Firestore
-npm test              # Executa todos os testes automatizados (node:test)
+npm ci                # Instalação determinística via package-lock.json
+npm run dev           # Desenvolvimento (Express + Vite middleware)
+npm run typecheck     # Verificação TypeScript (tsc --noEmit)
+npm run lint:rules    # ESLint nas regras do Firestore
+npm test              # Testes automatizados (node:test)
 npm run security:scan # Scanner local de segredos e arquivos .env
-npm run build         # Build de produção do frontend
+npm run build         # Build de produção: cliente (dist/) + servidor (dist-server/server.js)
+npm start             # Executa o servidor de produção puro (node dist-server/server.js)
 ```
 
-## Configuração Externa
+## Deploy no Render
 
-Consulte `.env.example` e `docs/SECURITY_AUDIT_CHECKLIST.md` para detalhes de:
-- Conexão com o repositório GitHub **https://github.com/Majestic7code/majestic-platform**
-- Ativação opcional de login por E-mail/Senha no Firebase Console (Google Login já está ativo)
-- Credenciais reais dos provedores PIX (Asaas, Efí Bank ou Mercado Pago)
+O arquivo `render.yaml` já está configurado com:
+- **Runtime:** Node (`22`)
+- **Build Command:** `npm ci && npm run build`
+- **Start Command:** `npm start`
+- **Health Check Path:** `/api/health`
+- **NODE_ENV:** `production` (o servidor usa `process.env.PORT` e escuta em `0.0.0.0`)
+
+Consulte `.env.example` para todas as variáveis de ambiente e `docs/SECURITY_AUDIT_CHECKLIST.md` para as pendências obrigatórias antes de liberar pagamentos reais (ativação do bucket Firebase Storage + `storage.rules`, domínios autorizados no Firebase Auth, homologação PIX e credencial de servidor Firebase Admin SDK para baixa automática de webhooks).

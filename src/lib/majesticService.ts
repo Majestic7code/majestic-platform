@@ -1,5 +1,6 @@
 import {
   collection,
+  deleteDoc,
   doc,
   getDoc,
   getDocs,
@@ -27,7 +28,13 @@ import {
 } from '../domain/permissions';
 import { generateReferralCode, makeReferralIdempotencyKey, type ReferralStatus } from '../domain/referrals';
 import type { CreditEntryType } from '../domain/credits';
-import type { RaffleEntity, RaffleOrder } from '../domain/raffles';
+import {
+  canDeleteRaffle,
+  type OrderEventRecord,
+  type RaffleEntity,
+  type RaffleOrder,
+  type RaffleStatus,
+} from '../domain/raffles';
 
 export interface UserProfileRecord {
   uid: string;
@@ -882,48 +889,35 @@ export interface PersistedRaffleOrderRecord {
   id: string;
   raffleId: string;
   raffleTitle: string;
-  buyerUid: string;
+  buyerUid?: string;
   buyerName: string;
   buyerEmail: string;
+  buyerPhone?: string;
+  buyerCpfMasked?: string;
   numbers: number[];
   unitPriceCents: number;
   totalCents: number;
   status: RaffleOrder['status'];
+  paymentProvider?: 'mercadopago';
+  paymentStatus?: RaffleOrder['paymentStatus'];
+  mpPaymentId?: string;
+  mpExternalReference?: string;
+  mpEnvironment?: 'test' | 'production';
+  mpQrCode?: string;
+  mpQrCodeBase64?: string;
+  mpExpiresAt?: string;
+  mpStatusDetail?: string;
+  paymentExceptionReason?: string;
   isSandbox: boolean;
   pixCode?: string;
   externalTxId: string;
   expiresAt?: string;
   referralCode?: string;
+  referralRewardGranted?: boolean;
+  events?: OrderEventRecord[];
   createdAt?: Timestamp | string;
-}
-
-export async function saveRaffleOrderToFirestore(uid: string, order: RaffleOrder): Promise<void> {
-  const safeId = order.id.replace(/[^a-zA-Z0-9_-]/g, '');
-  try {
-    const payload: Record<string, unknown> = {
-      id: safeId,
-      raffleId: order.raffleId,
-      raffleTitle: order.raffleTitle.slice(0, 160),
-      buyerUid: uid,
-      buyerName: order.buyerName.slice(0, 120),
-      buyerEmail: order.buyerEmail.toLowerCase().slice(0, 180),
-      numbers: order.numbers.slice(0, 50),
-      unitPriceCents: order.unitPriceCents,
-      totalCents: order.unitPriceCents * order.numbers.length,
-      status: 'awaiting_payment',
-      isSandbox: true,
-      pixCode: order.pixCode.slice(0, 500),
-      externalTxId: order.externalTxId.slice(0, 64),
-      expiresAt: order.expiresAt,
-      createdAt: serverTimestamp(),
-    };
-    if (order.referralCode) {
-      payload.referralCode = order.referralCode.slice(0, 24);
-    }
-    await setDoc(doc(db, 'raffle_orders', safeId), payload);
-  } catch (error) {
-    handleFirestoreError(error, OperationType.CREATE, `raffle_orders/${safeId}`);
-  }
+  updatedAt?: Timestamp | string;
+  paidAt?: Timestamp | string;
 }
 
 export async function fetchUserRaffleOrders(uid: string): Promise<PersistedRaffleOrderRecord[]> {
@@ -938,17 +932,75 @@ export async function fetchUserRaffleOrders(uid: string): Promise<PersistedRaffl
 
 export async function fetchAllRaffleOrdersForStaff(): Promise<PersistedRaffleOrderRecord[]> {
   try {
-    const snap = await getDocs(query(collection(db, 'raffle_orders'), limit(60)));
-    return snap.docs.map((d) => d.data() as PersistedRaffleOrderRecord);
-  } catch {
-    return [];
+    const snap = await getDocs(query(collection(db, 'raffle_orders'), limit(100)));
+    return snap.docs
+      .map((d) => d.data() as PersistedRaffleOrderRecord)
+      .sort((a, b) => formatFirestoreDate(b.createdAt).localeCompare(formatFirestoreDate(a.createdAt)));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, 'raffle_orders');
   }
 }
 
-export async function upsertRaffleInFirestore(actorUid: string, raffle: RaffleEntity): Promise<void> {
+export async function fetchAllRafflesForStaff(): Promise<RaffleEntity[]> {
+  try {
+    const snap = await getDocs(query(collection(db, 'raffles'), limit(100)));
+    return snap.docs.map((d) => d.data() as RaffleEntity);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, 'raffles');
+  }
+}
+
+export async function fetchRaffleHistoryCounts(raffleId: string): Promise<{
+  orderCount: number;
+  soldCount: number;
+  activeReservedCount: number;
+}> {
+  const safeId = raffleId.replace(/[^a-zA-Z0-9_-]/g, '');
+  let orderCount = 0;
+  let soldCount = 0;
+  let activeReservedCount = 0;
+  try {
+    const ordSnap = await getDocs(
+      query(collection(db, 'raffle_orders'), where('raffleId', '==', safeId), limit(50)),
+    );
+    orderCount = ordSnap.size;
+  } catch {
+    // Fallback conservative check handled below
+  }
+  try {
+    const numSnap = await getDocs(query(collection(db, 'raffles', safeId, 'numbers'), limit(500)));
+    const nowMs = Date.now();
+    numSnap.forEach((docSnap) => {
+      const data = docSnap.data() as { state?: string; reservedUntil?: Timestamp | string };
+      if (data.state === 'sold') {
+        soldCount += 1;
+      } else if (data.state === 'reserved') {
+        const expMs =
+          typeof data.reservedUntil === 'object' &&
+          data.reservedUntil !== null &&
+          'toMillis' in data.reservedUntil
+            ? data.reservedUntil.toMillis()
+            : data.reservedUntil
+              ? new Date(data.reservedUntil).getTime()
+              : 0;
+        if (expMs > nowMs) activeReservedCount += 1;
+      }
+    });
+  } catch {
+    // Ignore if empty
+  }
+  return { orderCount, soldCount, activeReservedCount };
+}
+
+export async function upsertRaffleInFirestore(
+  actorUid: string,
+  raffle: RaffleEntity,
+  actorRole: 'superadmin' | 'moderator' = 'superadmin',
+  isNew = false,
+): Promise<void> {
   const safeId = raffle.id.replace(/[^a-zA-Z0-9_-]/g, '');
   try {
-    await setDoc(doc(db, 'raffles', safeId), {
+    const payload: Record<string, unknown> = {
       id: safeId,
       slug: raffle.slug,
       title: raffle.title.slice(0, 160),
@@ -957,32 +1009,148 @@ export async function upsertRaffleInFirestore(actorUid: string, raffle: RaffleEn
       category: raffle.category.slice(0, 60),
       prizeValueLabel: raffle.prizeValueLabel.slice(0, 80),
       imageUrl: raffle.imageUrl.slice(0, 500),
-      gallery: raffle.gallery.slice(0, 10),
-      pricePerNumberCents: raffle.pricePerNumberCents,
-      totalNumbers: raffle.totalNumbers,
+      gallery: raffle.gallery.slice(0, 12),
+      pricePerNumberCents: Math.round(raffle.pricePerNumberCents),
+      totalNumbers: Math.round(raffle.totalNumbers),
       drawDateLabel: raffle.drawDateLabel.slice(0, 120),
       drawMethod: raffle.drawMethod.slice(0, 240),
       regulationText: raffle.regulationText.slice(0, 5000),
-      reservationMinutes: raffle.reservationMinutes,
-      featured: raffle.featured,
+      reservationMinutes: Math.max(5, Math.min(60, Math.round(raffle.reservationMinutes || 15))),
+      featured: Boolean(raffle.featured),
+      isPublic: raffle.isPublic !== false,
       status: raffle.status,
-      complianceApproved: raffle.complianceApproved,
-      livePaymentsEnabled: raffle.complianceApproved ? raffle.livePaymentsEnabled : false,
-      referralEnabled: raffle.referralEnabled,
-      referralCreditsPerValid: raffle.referralCreditsPerValid,
-      referralMaxPerUser: raffle.referralMaxPerUser,
-      isDemoData: raffle.isDemoData,
+      complianceApproved: Boolean(raffle.complianceApproved),
+      livePaymentsEnabled: Boolean(raffle.complianceApproved && raffle.livePaymentsEnabled),
+      referralEnabled: Boolean(raffle.referralEnabled),
+      referralCreditsPerValid: Math.max(0, Math.round(raffle.referralCreditsPerValid || 0)),
+      referralMaxPerUser: Math.max(0, Math.round(raffle.referralMaxPerUser || 0)),
+      isDemoData: Boolean(raffle.isDemoData),
+      updatedAt: serverTimestamp(),
+    };
+    if (isNew) {
+      payload.createdAt = serverTimestamp();
+    }
+    await setDoc(doc(db, 'raffles', safeId), payload, { merge: !isNew });
+    await writeAuditLog({
+      actorUid,
+      actorRole,
+      action: isNew ? 'create_raffle' : 'update_raffle',
+      targetType: 'raffles',
+      targetId: safeId,
+      summary: `Rifa ${isNew ? 'criada' : 'atualizada'}: ${raffle.title} (status: ${raffle.status}).`,
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, `raffles/${safeId}`);
+  }
+}
+
+export async function changeRaffleStatusInFirestore(
+  actorUid: string,
+  actorRole: 'superadmin' | 'moderator',
+  raffle: RaffleEntity,
+  nextStatus: RaffleStatus,
+  nextIsPublic: boolean,
+): Promise<void> {
+  const safeId = raffle.id.replace(/[^a-zA-Z0-9_-]/g, '');
+  try {
+    await updateDoc(doc(db, 'raffles', safeId), {
+      status: nextStatus,
+      isPublic: nextIsPublic,
       updatedAt: serverTimestamp(),
     });
     await writeAuditLog({
       actorUid,
-      actorRole: 'superadmin',
-      action: 'upsert_raffle',
+      actorRole,
+      action: `raffle_status_${nextStatus}`,
       targetType: 'raffles',
       targetId: safeId,
-      summary: `Rifa atualizada: ${raffle.title} (${raffle.status}).`,
+      summary: `Rifa "${raffle.title}" alterada para ${nextStatus} (visível: ${nextIsPublic ? 'sim' : 'não'}).`,
     });
   } catch (error) {
-    handleFirestoreError(error, OperationType.WRITE, `raffles/${safeId}`);
+    handleFirestoreError(error, OperationType.UPDATE, `raffles/${safeId}`);
+  }
+}
+
+export async function deleteRaffleSafely(actorUid: string, raffle: RaffleEntity): Promise<void> {
+  const stats = await fetchRaffleHistoryCounts(raffle.id);
+  const check = canDeleteRaffle(stats);
+  if (!check.allowed) {
+    throw new Error(check.reason);
+  }
+  const safeId = raffle.id.replace(/[^a-zA-Z0-9_-]/g, '');
+  try {
+    await deleteDoc(doc(db, 'raffles', safeId));
+    await writeAuditLog({
+      actorUid,
+      actorRole: 'superadmin',
+      action: 'delete_raffle',
+      targetType: 'raffles',
+      targetId: safeId,
+      summary: `Rifa sem histórico excluída permanentemente: ${raffle.title}.`,
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, `raffles/${safeId}`);
+  }
+}
+
+export async function fetchUserPrivateInfoAdmin(uid: string): Promise<UserPrivateRecord | null> {
+  try {
+    const snap = await getDoc(doc(db, 'users', uid, 'private', 'info'));
+    return snap.exists() ? (snap.data() as UserPrivateRecord) : null;
+  } catch {
+    return null;
+  }
+}
+
+export async function setUserStatusAdmin(
+  actorUid: string,
+  actorRole: 'superadmin' | 'moderator',
+  targetUid: string,
+  displayName: string,
+  nextStatus: 'active' | 'blocked' | 'suspended',
+): Promise<void> {
+  try {
+    await updateDoc(doc(db, 'users', targetUid), {
+      status: nextStatus,
+      updatedAt: serverTimestamp(),
+    });
+    await writeAuditLog({
+      actorUid,
+      actorRole,
+      action: nextStatus === 'blocked' ? 'block_user' : 'unblock_user',
+      targetType: 'users',
+      targetId: targetUid,
+      summary: `Status da conta "${displayName}" (${targetUid}) alterado para ${nextStatus}.`,
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, `users/${targetUid}`);
+  }
+}
+
+export async function fetchUserDetailHistoryAdmin(uid: string): Promise<{
+  orders: PersistedRaffleOrderRecord[];
+  participations: ParticipationRecord[];
+  referrals: ReferralRecord[];
+}> {
+  const [ordSnap, partSnap, refSnap] = await Promise.all([
+    getDocs(query(collection(db, 'raffle_orders'), where('buyerUid', '==', uid), limit(50))).catch(() => null),
+    getDocs(query(collection(db, 'participations'), where('uid', '==', uid), limit(50))).catch(() => null),
+    getDocs(query(collection(db, 'referrals'), where('referrerUid', '==', uid), limit(50))).catch(() => null),
+  ]);
+  return {
+    orders: ordSnap ? ordSnap.docs.map((d) => d.data() as PersistedRaffleOrderRecord) : [],
+    participations: partSnap ? partSnap.docs.map((d) => d.data() as ParticipationRecord) : [],
+    referrals: refSnap ? refSnap.docs.map((d) => d.data() as ReferralRecord) : [],
+  };
+}
+
+export async function fetchModeratorAuditLogs(): Promise<AuditLogRecord[]> {
+  try {
+    const snap = await getDocs(
+      query(collection(db, 'audit_logs'), where('targetType', '==', 'moderator_permissions'), limit(60)),
+    );
+    return snap.docs.map((d) => d.data() as AuditLogRecord);
+  } catch {
+    return [];
   }
 }

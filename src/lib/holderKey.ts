@@ -34,13 +34,15 @@ export interface SharedRaffleWithMetrics {
   regulationText: string;
   reservationMinutes: number;
   featured: boolean;
-  status: 'active' | 'coming_soon' | 'paused' | 'finished' | 'archived';
+  isPublic?: boolean;
+  status: 'draft' | 'active' | 'coming_soon' | 'paused' | 'finished' | 'archived';
   complianceApproved: boolean;
   livePaymentsEnabled: boolean;
   referralEnabled: boolean;
   referralCreditsPerValid: number;
   referralMaxPerUser: number;
   isDemoData: boolean;
+  updatedAt?: string;
   metrics: {
     sold: number;
     reserved: number;
@@ -86,5 +88,61 @@ export function loadActiveReservation(): ActiveReservationCart | null {
     return parsed;
   } catch {
     return null;
+  }
+}
+
+const SESSION_ORDERS_KEY = 'majestic_session_orders_v1';
+
+export interface LocalGuestOrderSummary {
+  id: string;
+  raffleId: string;
+  raffleTitle: string;
+  buyerName: string;
+  buyerEmail: string;
+  numbers: number[];
+  unitPriceCents: number;
+  totalCents: number;
+  status:
+    | 'awaiting_payment'
+    | 'paid'
+    | 'expired'
+    | 'cancelled'
+    | 'refunded'
+    | 'rejected'
+    | 'needs_refund_or_review';
+  paymentProvider?: 'mercadopago';
+  paymentStatus?: 'pending' | 'approved' | 'rejected' | 'cancelled' | 'refunded' | 'expired';
+  mpPaymentId?: string;
+  mpQrCode?: string;
+  mpQrCodeBase64?: string;
+  mpEnvironment?: 'test' | 'production';
+  mpExpiresAt?: string;
+  isSandbox: boolean;
+  externalTxId: string;
+  pixCode?: string;
+  expiresAt?: string;
+  createdAt: string;
+}
+
+export function saveLocalSessionOrder(order: LocalGuestOrderSummary): void {
+  if (typeof window === 'undefined') return;
+  try {
+    const current = loadLocalSessionOrders();
+    const next = [order, ...current.filter((o) => o.id !== order.id)].slice(0, 20);
+    window.localStorage.setItem(SESSION_ORDERS_KEY, JSON.stringify(next));
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
+export function loadLocalSessionOrders(): LocalGuestOrderSummary[] {
+  if (typeof window === 'undefined') return [];
+  try {
+    const raw = window.localStorage.getItem(SESSION_ORDERS_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? (parsed as LocalGuestOrderSummary[]) : [];
+  } catch {
+    return [];
   }
 }

@@ -1,6 +1,17 @@
-import { useEffect, useMemo, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
 import QRCode from 'qrcode';
-import { ArrowLeft, Check, Clock, Copy, ShieldAlert, Ticket } from 'lucide-react';
+import {
+  AlertTriangle,
+  ArrowLeft,
+  Check,
+  CheckCircle2,
+  Clock,
+  Copy,
+  RefreshCw,
+  ShieldAlert,
+  Ticket,
+  XCircle,
+} from 'lucide-react';
 import {
   formatBrlFromCents,
   formatCpf,
@@ -8,9 +19,13 @@ import {
   isValidCpf,
   type RaffleOrder,
 } from '../domain/raffles';
+import type { MpPaymentStatus } from '../domain/pix';
 import { useAuth } from '../context/AuthContext';
-import { getOrCreateHolderKey, type ActiveReservationCart } from '../lib/holderKey';
-import { saveRaffleOrderToFirestore } from '../lib/majesticService';
+import {
+  getOrCreateHolderKey,
+  saveLocalSessionOrder,
+  type ActiveReservationCart,
+} from '../lib/holderKey';
 
 function formatCountdown(expiresIso: string): string {
   const diffMs = new Date(expiresIso).getTime() - Date.now();
@@ -20,6 +35,62 @@ function formatCountdown(expiresIso: string): string {
   const secs = totalSec % 60;
   return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
 }
+
+interface PublicMpConfig {
+  enabled: boolean;
+  configured: boolean;
+  webhookConfigured: boolean;
+  environment: 'test' | 'production';
+  missingVars: string[];
+  policyNotice: string;
+}
+
+interface LiveOrderStatus {
+  orderId: string;
+  status: RaffleOrder['status'];
+  paymentStatus: MpPaymentStatus;
+  mpPaymentId?: string;
+  mpEnvironment?: 'test' | 'production';
+  mpStatusDetail?: string;
+  paymentExceptionReason?: string;
+  updatedAt?: string;
+}
+
+const PAYMENT_STATUS_META: Record<
+  MpPaymentStatus,
+  { label: string; tone: string; description: string }
+> = {
+  pending: {
+    label: 'Aguardando pagamento PIX',
+    tone: 'border-amber-400/35 bg-amber-500/10 text-amber-100',
+    description: 'Assim que o banco confirmar o PIX, o Mercado Pago notificará automaticamente este pedido.',
+  },
+  approved: {
+    label: 'Pagamento confirmado',
+    tone: 'border-emerald-400/40 bg-emerald-500/10 text-emerald-100',
+    description: 'Pagamento verificado diretamente na API do Mercado Pago. Suas cotas estão garantidas!',
+  },
+  rejected: {
+    label: 'Pagamento recusado',
+    tone: 'border-rose-400/40 bg-rose-500/10 text-rose-100',
+    description: 'O Mercado Pago recusou este pagamento. Tente gerar uma nova cobrança ou contate seu banco.',
+  },
+  cancelled: {
+    label: 'Pagamento cancelado',
+    tone: 'border-rose-400/35 bg-rose-500/10 text-rose-100',
+    description: 'Esta cobrança PIX foi cancelada antes da confirmação.',
+  },
+  refunded: {
+    label: 'Pagamento estornado',
+    tone: 'border-rose-400/35 bg-rose-500/10 text-rose-100',
+    description: 'O valor desta cobrança foi estornado pelo Mercado Pago.',
+  },
+  expired: {
+    label: 'Cobrança expirada',
+    tone: 'border-white/20 bg-white/5 text-[#CBD5E1]',
+    description: 'O prazo de pagamento desta reserva expirou. Se já pagou, aguarde conciliação ou acione o suporte.',
+  },
+};
 
 export function CheckoutView({
   cart,
@@ -48,10 +119,32 @@ export function CheckoutView({
   const [submitting, setSubmitting] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
   const [countdown, setCountdown] = useState('15:00');
-  const [qrDataUrl, setQrDataUrl] = useState<string>('');
+  const [qrFallbackUrl, setQrFallbackUrl] = useState<string>('');
   const [copiedPix, setCopiedPix] = useState(false);
+  const [mpConfig, setMpConfig] = useState<PublicMpConfig | null>(null);
+  const [liveStatus, setLiveStatus] = useState<LiveOrderStatus | null>(null);
+  const [checkingStatus, setCheckingStatus] = useState(false);
 
   const activeOrder = pendingOrder;
+  const pixCopyCode = activeOrder?.mpQrCode || activeOrder?.pixCode || '';
+  const officialQrDataUri = activeOrder?.mpQrCodeBase64
+    ? `data:image/png;base64,${activeOrder.mpQrCodeBase64}`
+    : qrFallbackUrl;
+
+  useEffect(() => {
+    let mounted = true;
+    fetch('/api/config/public')
+      .then((r) => r.json())
+      .then((d: { mercadoPago?: PublicMpConfig }) => {
+        if (mounted && d.mercadoPago) setMpConfig(d.mercadoPago);
+      })
+      .catch(() => {
+        if (mounted) setMpConfig(null);
+      });
+    return () => {
+      mounted = false;
+    };
+  }, []);
 
   useEffect(() => {
     if (profile?.displayName && !name) setName(profile.displayName);
@@ -62,7 +155,7 @@ export function CheckoutView({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [profile, privateInfo, firebaseUser]);
 
-  const timerTarget = activeOrder?.expiresAt || cart?.reservedUntil || '';
+  const timerTarget = activeOrder?.mpExpiresAt || activeOrder?.expiresAt || cart?.reservedUntil || '';
   useEffect(() => {
     if (!timerTarget) return;
     setCountdown(formatCountdown(timerTarget));
@@ -72,32 +165,93 @@ export function CheckoutView({
     return () => window.clearInterval(timer);
   }, [timerTarget]);
 
+  // Only render client-side QR matrix from an authoritative Mercado Pago qr_code string
+  // when Mercado Pago did not already attach qr_code_base64. Never invent fake codes.
   useEffect(() => {
-    if (!activeOrder?.pixCode) {
-      setQrDataUrl('');
+    if (activeOrder?.mpQrCodeBase64 || !activeOrder?.mpQrCode) {
+      setQrFallbackUrl('');
       return;
     }
     let cancelled = false;
-    QRCode.toDataURL(activeOrder.pixCode, {
+    QRCode.toDataURL(activeOrder.mpQrCode, {
       margin: 2,
       width: 240,
       color: { dark: '#05070B', light: '#FFFFFF' },
     })
       .then((url) => {
-        if (!cancelled) setQrDataUrl(url);
+        if (!cancelled) setQrFallbackUrl(url);
       })
       .catch(() => {
-        if (!cancelled) setQrDataUrl('');
+        if (!cancelled) setQrFallbackUrl('');
       });
     return () => {
       cancelled = true;
     };
-  }, [activeOrder?.pixCode]);
+  }, [activeOrder?.mpQrCode, activeOrder?.mpQrCodeBase64]);
+
+  const pollOrderStatus = useCallback(async () => {
+    if (!activeOrder) return;
+    setCheckingStatus(true);
+    try {
+      const headers: Record<string, string> = { 'x-holder-key': holderKey };
+      if (firebaseUser) {
+        try {
+          headers.Authorization = `Bearer ${await firebaseUser.getIdToken()}`;
+        } catch {
+          // Proceed with holder-key header
+        }
+      }
+      const res = await fetch(`/api/orders/${encodeURIComponent(activeOrder.id)}/status`, {
+        headers,
+      });
+      if (!res.ok) return;
+      const data = (await res.json()) as LiveOrderStatus;
+      setLiveStatus(data);
+    } catch {
+      // Silent transient polling retry
+    } finally {
+      setCheckingStatus(false);
+    }
+  }, [activeOrder, firebaseUser, holderKey]);
+
+  const currentPaymentStatus: MpPaymentStatus =
+    liveStatus?.paymentStatus ||
+    activeOrder?.paymentStatus ||
+    (activeOrder?.status === 'paid'
+      ? 'approved'
+      : activeOrder?.status === 'expired'
+        ? 'expired'
+        : activeOrder?.status === 'cancelled'
+          ? 'cancelled'
+          : activeOrder?.status === 'refunded'
+            ? 'refunded'
+            : activeOrder?.status === 'rejected'
+              ? 'rejected'
+              : 'pending');
+
+  const isException =
+    (liveStatus?.status || activeOrder?.status) === 'needs_refund_or_review';
+
+  // Automatic status polling every 10s while awaiting real payment confirmation
+  useEffect(() => {
+    if (!activeOrder || currentPaymentStatus !== 'pending') return;
+    const interval = window.setInterval(() => {
+      void pollOrderStatus();
+    }, 10_000);
+    return () => window.clearInterval(interval);
+  }, [activeOrder, currentPaymentStatus, pollOrderStatus]);
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
     if (!cart) return;
     setFormError(null);
+
+    if (mpConfig && !mpConfig.enabled) {
+      setFormError(
+        'O pagamento via PIX (Mercado Pago) ainda não está habilitado neste ambiente. Configure as credenciais oficiais no servidor.',
+      );
+      return;
+    }
 
     if (!isValidCpf(cpf)) {
       setFormError('CPF inválido. Confira os 11 dígitos informados.');
@@ -110,9 +264,17 @@ export function CheckoutView({
 
     setSubmitting(true);
     try {
+      const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+      if (firebaseUser) {
+        try {
+          headers.Authorization = `Bearer ${await firebaseUser.getIdToken()}`;
+        } catch {
+          // Proceed cleanly; server verifies if token is required
+        }
+      }
       const res = await fetch('/api/orders', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers,
         body: JSON.stringify({
           raffleId: cart.raffleId,
           numbers: cart.numbers,
@@ -126,19 +288,35 @@ export function CheckoutView({
           referralCode: pendingReferralCode || undefined,
         }),
       });
-      const body = (await res.json()) as { order?: RaffleOrder; error?: string };
+      const body = (await res.json()) as { order?: RaffleOrder; error?: string; code?: string };
       if (!res.ok || !body.order) {
-        throw new Error(body.error || 'Não foi possível criar o pedido.');
+        throw new Error(body.error || 'Não foi possível criar a cobrança PIX no Mercado Pago.');
       }
-      if (firebaseUser) {
-        try {
-          await saveRaffleOrderToFirestore(firebaseUser.uid, body.order);
-        } catch {
-          // Order remains accessible in server session & holderKey history
-        }
-      }
+      saveLocalSessionOrder({
+        id: body.order.id,
+        raffleId: body.order.raffleId,
+        raffleTitle: body.order.raffleTitle,
+        buyerName: body.order.buyerName,
+        buyerEmail: body.order.buyerEmail,
+        numbers: body.order.numbers,
+        unitPriceCents: body.order.unitPriceCents,
+        totalCents: body.order.totalCents,
+        status: body.order.status,
+        paymentProvider: body.order.paymentProvider,
+        paymentStatus: body.order.paymentStatus,
+        mpPaymentId: body.order.mpPaymentId,
+        mpQrCode: body.order.mpQrCode,
+        mpQrCodeBase64: body.order.mpQrCodeBase64,
+        mpEnvironment: body.order.mpEnvironment,
+        mpExpiresAt: body.order.mpExpiresAt,
+        isSandbox: body.order.isSandbox,
+        externalTxId: body.order.externalTxId,
+        pixCode: body.order.pixCode,
+        expiresAt: body.order.expiresAt,
+        createdAt: body.order.createdAt,
+      });
       onOrderCreated(body.order);
-      onNotify('success', 'Pedido gerado em ambiente de testes com QR Code PIX.');
+      onNotify('success', 'Cobrança PIX oficial gerada via Mercado Pago.');
     } catch (err) {
       setFormError(err instanceof Error ? err.message : 'Erro ao finalizar checkout.');
     } finally {
@@ -147,9 +325,9 @@ export function CheckoutView({
   };
 
   const handleCopyPix = async () => {
-    if (!activeOrder?.pixCode) return;
+    if (!pixCopyCode) return;
     try {
-      await navigator.clipboard.writeText(activeOrder.pixCode);
+      await navigator.clipboard.writeText(pixCopyCode);
       setCopiedPix(true);
       onNotify('success', 'Código PIX Copia e Cola copiado.');
       window.setTimeout(() => setCopiedPix(false), 2000);
@@ -159,57 +337,98 @@ export function CheckoutView({
   };
 
   if (activeOrder) {
+    const statusMeta = PAYMENT_STATUS_META[currentPaymentStatus];
+    const isTestEnv = activeOrder.mpEnvironment === 'test' || activeOrder.isSandbox;
+
     return (
       <div className="max-w-4xl mx-auto px-5 md:px-10 py-10 space-y-8">
         <div className="bg-[#0A101D] border border-[#D4AF37]/35 p-6 md:p-8 space-y-6">
           <div className="flex flex-wrap items-start justify-between gap-4 border-b border-white/10 pb-5">
             <div>
               <p className="text-[11px] uppercase tracking-[0.18em] text-[#E8C96A]">
-                Pedido {activeOrder.id} · Ambiente de testes
+                Pedido {activeOrder.id} · Mercado Pago PIX{' '}
+                {isTestEnv ? '(Ambiente de Teste)' : '(Produção)'}
               </p>
               <h1 className="font-display text-3xl md:text-4xl text-[#F8FAFC] mt-1">
-                Finalize com PIX
+                {currentPaymentStatus === 'approved' ? 'Pagamento confirmado' : 'Pague com PIX'}
               </h1>
               <p className="text-xs text-[#94A3B8] mt-1">{activeOrder.raffleTitle}</p>
             </div>
             <div className="text-right">
-              <p className="text-xs text-[#94A3B8]">Reserva válida por</p>
-              <p className="font-mono text-2xl text-[#E8C96A] tabular-nums inline-flex items-center gap-2">
-                <Clock className="w-4 h-4" aria-hidden="true" />
-                {countdown}
+              <p className="text-xs text-[#94A3B8]">
+                {currentPaymentStatus === 'approved' ? 'Status' : 'Expira em'}
               </p>
+              {currentPaymentStatus === 'approved' ? (
+                <p className="font-mono text-lg text-emerald-300 inline-flex items-center gap-1.5 mt-1">
+                  <CheckCircle2 className="w-5 h-5" aria-hidden="true" />
+                  Aprovado
+                </p>
+              ) : (
+                <p className="font-mono text-2xl text-[#E8C96A] tabular-nums inline-flex items-center gap-2">
+                  <Clock className="w-4 h-4" aria-hidden="true" />
+                  {countdown}
+                </p>
+              )}
             </div>
           </div>
 
-          <div className="bg-amber-500/10 border border-amber-400/35 p-4 flex items-start gap-3 text-xs text-amber-100">
-            <ShieldAlert className="w-4 h-4 text-amber-300 mt-0.5 shrink-0" aria-hidden="true" />
-            <p className="leading-relaxed">
-              <strong>Ambiente de testes (Sandbox):</strong> este QR Code EMV demonstra o fluxo técnico
-              de checkout. Nenhuma cobrança financeira real é realizada e o pagamento permanece em
-              aguardando confirmação até aprovação jurídica e do provedor PIX.
-            </p>
+          <div className={`border p-4 flex items-start justify-between gap-3 text-xs ${statusMeta.tone}`}>
+            <div className="flex items-start gap-3">
+              {currentPaymentStatus === 'approved' ? (
+                <CheckCircle2 className="w-4 h-4 mt-0.5 shrink-0" aria-hidden="true" />
+              ) : currentPaymentStatus === 'rejected' ||
+                currentPaymentStatus === 'cancelled' ||
+                currentPaymentStatus === 'refunded' ? (
+                <XCircle className="w-4 h-4 mt-0.5 shrink-0" aria-hidden="true" />
+              ) : (
+                <ShieldAlert className="w-4 h-4 mt-0.5 shrink-0" aria-hidden="true" />
+              )}
+              <div className="space-y-1">
+                <p className="font-semibold">
+                  {isException ? 'Pagamento aprovado após expiração (revisão/estorno)' : statusMeta.label}
+                </p>
+                <p className="leading-relaxed opacity-90">
+                  {isException
+                    ? liveStatus?.paymentExceptionReason ||
+                      activeOrder.paymentExceptionReason ||
+                      'Um ou mais números expiraram e foram adquiridos por outro comprador. Nossa equipe fará a revisão e estorno.'
+                    : statusMeta.description}
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => void pollOrderStatus()}
+              disabled={checkingStatus}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 border border-current/30 text-[11px] font-medium hover:bg-white/10 shrink-0 cursor-pointer disabled:opacity-50"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${checkingStatus ? 'animate-spin' : ''}`} aria-hidden="true" />
+              <span>Atualizar</span>
+            </button>
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-12 gap-8 items-center">
             <div className="md:col-span-5 flex flex-col items-center justify-center bg-white p-5">
-              {qrDataUrl ? (
+              {officialQrDataUri ? (
                 <img
-                  src={qrDataUrl}
-                  alt="QR Code PIX do pedido"
+                  src={officialQrDataUri}
+                  alt="QR Code PIX oficial Mercado Pago"
                   className="w-56 h-56 object-contain"
                 />
               ) : (
-                <div className="w-56 h-56 bg-neutral-200 animate-pulse" />
+                <div className="w-56 h-56 bg-neutral-100 border border-neutral-200 flex items-center justify-center p-4 text-center text-xs text-neutral-600">
+                  QR Code oficial indisponível para este pedido.
+                </div>
               )}
-              <p className="text-[11px] font-mono text-neutral-600 mt-3">
-                TXID: {activeOrder.externalTxId}
+              <p className="text-[11px] font-mono text-neutral-600 mt-3 text-center break-all">
+                MP ID: {activeOrder.mpPaymentId || '—'} · REF: {activeOrder.externalTxId}
               </p>
             </div>
 
             <div className="md:col-span-7 space-y-5">
               <div className="grid grid-cols-2 gap-4 border-b border-white/10 pb-4">
                 <div>
-                  <p className="text-xs text-[#94A3B8]">Valor total</p>
+                  <p className="text-xs text-[#94A3B8]">Valor exato</p>
                   <p className="font-display text-3xl text-[#E8C96A] tabular-nums">
                     {formatBrlFromCents(activeOrder.totalCents)}
                   </p>
@@ -237,28 +456,37 @@ export function CheckoutView({
                 </div>
               </div>
 
-              <div>
-                <label htmlFor="pix-copia-cola" className="block text-xs text-[#CBD5E1] mb-1.5">
-                  PIX Copia e Cola (EMV BR Code)
-                </label>
-                <div className="flex flex-col sm:flex-row gap-2">
-                  <input
-                    id="pix-copia-cola"
-                    type="text"
-                    readOnly
-                    value={activeOrder.pixCode}
-                    className="flex-1 px-3 py-2.5 bg-[#05070B] border border-white/15 font-mono text-[11px] text-[#CBD5E1]"
-                  />
-                  <button
-                    type="button"
-                    onClick={handleCopyPix}
-                    className="inline-flex items-center justify-center gap-2 px-5 py-2.5 bg-[#D4AF37] text-[#05070B] text-xs font-semibold hover:bg-[#E8C96A] whitespace-nowrap cursor-pointer"
-                  >
-                    {copiedPix ? <Check className="w-4 h-4" /> : <Copy className="w-4 h-4" />}
-                    <span>{copiedPix ? 'Copiado' : 'Copiar código'}</span>
-                  </button>
+              {pixCopyCode && (
+                <div>
+                  <label htmlFor="pix-copia-cola" className="block text-xs text-[#CBD5E1] mb-1.5">
+                    PIX Copia e Cola (Mercado Pago)
+                  </label>
+                  <div className="flex flex-col sm:flex-row gap-2">
+                    <input
+                      id="pix-copia-cola"
+                      type="text"
+                      readOnly
+                      value={pixCopyCode}
+                      className="flex-1 px-3 py-2.5 bg-[#05070B] border border-white/15 font-mono text-[11px] text-[#CBD5E1]"
+                    />
+                    <button
+                      type="button"
+                      onClick={handleCopyPix}
+                      className="inline-flex items-center justify-center gap-2 px-5 py-2.5 bg-[#D4AF37] text-[#05070B] text-xs font-semibold hover:bg-[#E8C96A] whitespace-nowrap cursor-pointer"
+                    >
+                      {copiedPix ? <Check className="w-4 h-4" /> : <Copy className="w-4 h-4" />}
+                      <span>{copiedPix ? 'Copiado' : 'Copiar código'}</span>
+                    </button>
+                  </div>
                 </div>
-              </div>
+              )}
+
+              <ol className="text-xs text-[#94A3B8] space-y-1 list-decimal list-inside border-t border-white/10 pt-3">
+                <li>Abra o app do seu banco e escolha pagar via PIX.</li>
+                <li>Escaneie o QR Code acima ou cole o código Copia e Cola.</li>
+                <li>Confira o valor exato de {formatBrlFromCents(activeOrder.totalCents)} e confirme.</li>
+                <li>O status será atualizado automaticamente após confirmação do Mercado Pago.</li>
+              </ol>
 
               <div className="flex flex-wrap gap-3 pt-2">
                 <button
@@ -302,6 +530,8 @@ export function CheckoutView({
     );
   }
 
+  const mpUnavailable = mpConfig !== null && !mpConfig.enabled;
+
   return (
     <div className="max-w-5xl mx-auto px-5 md:px-10 py-10 space-y-8">
       <button
@@ -313,6 +543,23 @@ export function CheckoutView({
         <span>Voltar à rifa</span>
       </button>
 
+      {mpUnavailable && (
+        <div
+          role="status"
+          className="bg-amber-500/10 border border-amber-400/40 p-4 flex items-start gap-3 text-xs text-amber-100"
+        >
+          <AlertTriangle className="w-4 h-4 text-amber-300 mt-0.5 shrink-0" aria-hidden="true" />
+          <div className="space-y-1">
+            <p className="font-semibold">PIX Mercado Pago ainda não habilitado neste ambiente</p>
+            <p className="leading-relaxed opacity-90">
+              Para segurança financeira, não geramos QR Codes fictícios. A geração de cobrança será liberada
+              assim que as credenciais oficiais do Mercado Pago (<code>MP_ACCESS_TOKEN</code>) forem
+              configuradas no servidor.
+            </p>
+          </div>
+        </div>
+      )}
+
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
         <form
           onSubmit={handleSubmit}
@@ -321,7 +568,7 @@ export function CheckoutView({
           <div className="border-b border-white/10 pb-4">
             <h1 className="font-display text-3xl text-[#F8FAFC]">Seus dados para participação</h1>
             <p className="text-xs text-[#94A3B8] mt-1">
-              O total é recalculado no servidor com validação de CPF e prevenção contra duplicidade.
+              O valor total é validado exclusivamente no servidor antes de criar a cobrança PIX no Mercado Pago.
             </p>
           </div>
 
@@ -404,17 +651,20 @@ export function CheckoutView({
               className="mt-0.5 accent-[#D4AF37]"
             />
             <span className="leading-relaxed">
-              Li e aceito os termos de uso, o regulamento desta rifa e estou ciente de que este checkout
-              opera em ambiente de testes sem cobrança real até habilitação legal.
+              Li e aceito os termos de uso, o regulamento desta rifa e a emissão da cobrança PIX via Mercado Pago.
             </span>
           </label>
 
           <button
             type="submit"
-            disabled={submitting}
-            className="w-full py-3.5 bg-[#D4AF37] text-[#05070B] text-sm font-semibold tracking-[0.04em] hover:bg-[#E8C96A] transition-colors cursor-pointer disabled:opacity-50"
+            disabled={submitting || mpUnavailable}
+            className="w-full py-3.5 bg-[#D4AF37] text-[#05070B] text-sm font-semibold tracking-[0.04em] hover:bg-[#E8C96A] transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
           >
-            {submitting ? 'Gerando pedido...' : 'GERAR QR CODE PIX (TESTE)'}
+            {mpUnavailable
+              ? 'PIX MERCADO PAGO NÃO HABILITADO'
+              : submitting
+                ? 'Gerando cobrança PIX...'
+                : 'GERAR PIX MERCADO PAGO'}
           </button>
         </form>
 
@@ -451,6 +701,11 @@ export function CheckoutView({
               {formatBrlFromCents(cart.totalCents)}
             </span>
           </div>
+
+          <p className="text-[11px] text-[#94A3B8] border-t border-white/10 pt-3">
+            Pagamento processado exclusivamente via API oficial do <strong>Mercado Pago</strong>.
+            {mpConfig?.environment === 'test' && ' (Ambiente atual: Teste)'}
+          </p>
         </aside>
       </div>
     </div>

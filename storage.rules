@@ -1,0 +1,34 @@
+rules_version = '2';
+
+service firebase.storage {
+  match /b/{bucket}/o {
+    function isSuperAdmin() {
+      return request.auth != null
+        && request.auth.token.email_verified == true
+        && request.auth.token.email == 'majestic7code@gmail.com';
+    }
+
+    function isValidRaffleImage() {
+      return request.resource != null
+        && request.resource.size > 0
+        && request.resource.size <= 5 * 1024 * 1024
+        && request.resource.contentType.matches('^image/(jpeg|png|webp)$');
+    }
+
+    // Imagens públicas de capas e galerias de rifas
+    match /raffles/{raffleId}/{fileName} {
+      allow read: if true;
+      allow create, update: if isSuperAdmin()
+        && raffleId.matches('^[a-zA-Z0-9_\\-]{1,128}$')
+        && fileName.matches('^[a-zA-Z0-9_\\-\\.]{3,160}$')
+        && isValidRaffleImage();
+      allow delete: if isSuperAdmin()
+        && raffleId.matches('^[a-zA-Z0-9_\\-]{1,128}$');
+    }
+
+    // Bloqueio padrão para qualquer outro caminho
+    match /{allPaths=**} {
+      allow read, write: if false;
+    }
+  }
+}

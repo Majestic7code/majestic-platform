@@ -8,15 +8,21 @@ import { SafeImage } from './ui/Primitives';
 export function StorefrontHome({
   raffles,
   loading,
+  catalogError,
+  isStaff,
   onSelectRaffle,
   onOpenAuth,
   onOpenAccount,
+  onOpenAdmin,
 }: {
   raffles: SharedRaffleWithMetrics[];
   loading: boolean;
+  catalogError?: string | null;
+  isStaff?: boolean;
   onSelectRaffle: (raffle: SharedRaffleWithMetrics) => void;
   onOpenAuth: () => void;
   onOpenAccount: () => void;
+  onOpenAdmin?: () => void;
 }) {
   const { branding } = useAuth();
   const [selectedCategory, setSelectedCategory] = useState<string>('Todas');
@@ -145,73 +151,125 @@ export function StorefrontHome({
                   Ver todas as rifas
                 </a>
               </div>
-              <p className="text-[11px] text-[#94A3B8] pt-1">
-                Catálogo demonstrativo em ambiente de testes — cobranças reais bloqueadas até aprovação jurídica.
-              </p>
+              {heroRaffle.isDemoData && (
+                <p className="text-[11px] text-[#94A3B8] pt-1">
+                  Item demonstrativo em ambiente de testes — cobranças reais bloqueadas até aprovação jurídica.
+                </p>
+              )}
+            </div>
+          </div>
+        </section>
+      )}
+
+      {/* Honest Empty Catalog State */}
+      {!loading && raffles.length === 0 && (
+        <section className="max-w-[1440px] mx-auto px-5 md:px-10 pt-16">
+          <div className="bg-[#0A101D] border border-[#D4AF37]/30 p-10 md:p-16 text-center space-y-5">
+            <Ticket className="w-10 h-10 text-[#D4AF37] mx-auto" aria-hidden="true" />
+            <p className="text-[11px] uppercase tracking-[0.22em] text-[#E8C96A]">
+              {branding.brandName} · Catálogo oficial
+            </p>
+            <h1 className="font-display text-4xl md:text-5xl text-[#F8FAFC]">
+              Nenhuma rifa publicada no momento
+            </h1>
+            <p className="text-sm text-[#94A3B8] max-w-xl mx-auto leading-relaxed">
+              {catalogError
+                ? catalogError
+                : 'O catálogo desta loja é carregado diretamente do banco de dados persistente. Novas edições aparecerão aqui assim que forem publicadas no painel administrativo.'}
+            </p>
+            <div className="flex flex-wrap justify-center gap-3 pt-2">
+              {isStaff && onOpenAdmin ? (
+                <button
+                  type="button"
+                  onClick={onOpenAdmin}
+                  className="px-7 py-3 bg-[#D4AF37] text-[#05070B] text-xs font-semibold hover:bg-[#E8C96A] cursor-pointer"
+                >
+                  Abrir painel administrativo (CMS)
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={onOpenAuth}
+                  className="px-7 py-3 bg-[#D4AF37] text-[#05070B] text-xs font-semibold hover:bg-[#E8C96A] cursor-pointer"
+                >
+                  Entrar / Acessar conta
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={onOpenAccount}
+                className="px-6 py-3 border border-white/20 text-xs text-[#CBD5E1] hover:border-[#D4AF37] cursor-pointer"
+              >
+                Meus números
+              </button>
             </div>
           </div>
         </section>
       )}
 
       {/* Rifas em Destaque */}
-      <section className="max-w-[1440px] mx-auto px-5 md:px-10 space-y-8">
-        <div className="flex flex-wrap items-end justify-between gap-4 border-b border-white/10 pb-5">
-          <div>
-            <p className="text-[11px] uppercase tracking-[0.2em] text-[#E8C96A]">Curadoria</p>
-            <h2 className="font-display text-4xl md:text-5xl text-[#F8FAFC] mt-1">
-              Rifas em destaque
-            </h2>
+      {(loading || featuredRaffles.length > 0) && (
+        <section className="max-w-[1440px] mx-auto px-5 md:px-10 space-y-8">
+          <div className="flex flex-wrap items-end justify-between gap-4 border-b border-white/10 pb-5">
+            <div>
+              <p className="text-[11px] uppercase tracking-[0.2em] text-[#E8C96A]">Curadoria</p>
+              <h2 className="font-display text-4xl md:text-5xl text-[#F8FAFC] mt-1">
+                Rifas em destaque
+              </h2>
+            </div>
+            <p className="text-xs text-[#94A3B8] max-w-sm">
+              Selecione um prêmio para abrir a grade de números, consultar o regulamento e reservar suas cotas.
+            </p>
           </div>
-          <p className="text-xs text-[#94A3B8] max-w-sm">
-            Selecione um prêmio para abrir a grade de números, consultar o regulamento e reservar suas cotas.
-          </p>
-        </div>
 
-        {loading ? (
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-            {[0, 1, 2].map((i) => (
-              <div key={i} className="h-[420px] bg-[#0A101D] border border-white/10 animate-pulse" />
-            ))}
-          </div>
-        ) : (
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-            {featuredRaffles.map(renderCard)}
-          </div>
-        )}
-      </section>
+          {loading ? (
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+              {[0, 1, 2].map((i) => (
+                <div key={i} className="h-[420px] bg-[#0A101D] border border-white/10 animate-pulse" />
+              ))}
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+              {featuredRaffles.map(renderCard)}
+            </div>
+          )}
+        </section>
+      )}
 
       {/* Todas as Rifas */}
-      <section id="rifas" className="max-w-[1440px] mx-auto px-5 md:px-10 space-y-8 scroll-mt-24">
-        <div className="flex flex-col md:flex-row md:items-end justify-between gap-5 border-b border-white/10 pb-5">
-          <div>
-            <p className="text-[11px] uppercase tracking-[0.2em] text-[#E8C96A]">Loja completa</p>
-            <h2 className="font-display text-4xl md:text-5xl text-[#F8FAFC] mt-1">
-              Todas as rifas
-            </h2>
+      {(loading || raffles.length > 0) && (
+        <section id="rifas" className="max-w-[1440px] mx-auto px-5 md:px-10 space-y-8 scroll-mt-24">
+          <div className="flex flex-col md:flex-row md:items-end justify-between gap-5 border-b border-white/10 pb-5">
+            <div>
+              <p className="text-[11px] uppercase tracking-[0.2em] text-[#E8C96A]">Loja completa</p>
+              <h2 className="font-display text-4xl md:text-5xl text-[#F8FAFC] mt-1">
+                Todas as rifas
+              </h2>
+            </div>
+
+            <div className="flex flex-wrap gap-2">
+              {categories.map((cat) => (
+                <button
+                  key={cat}
+                  type="button"
+                  onClick={() => setSelectedCategory(cat)}
+                  className={`px-4 py-2 text-xs border transition-colors cursor-pointer whitespace-nowrap ${
+                    selectedCategory === cat
+                      ? 'border-[#D4AF37] bg-[#D4AF37]/15 text-[#E8C96A]'
+                      : 'border-white/10 text-[#94A3B8] hover:text-white'
+                  }`}
+                >
+                  {cat}
+                </button>
+              ))}
+            </div>
           </div>
 
-          <div className="flex flex-wrap gap-2">
-            {categories.map((cat) => (
-              <button
-                key={cat}
-                type="button"
-                onClick={() => setSelectedCategory(cat)}
-                className={`px-4 py-2 text-xs border transition-colors cursor-pointer whitespace-nowrap ${
-                  selectedCategory === cat
-                    ? 'border-[#D4AF37] bg-[#D4AF37]/15 text-[#E8C96A]'
-                    : 'border-white/10 text-[#94A3B8] hover:text-white'
-                }`}
-              >
-                {cat}
-              </button>
-            ))}
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
+            {visibleRaffles.map(renderCard)}
           </div>
-        </div>
-
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
-          {visibleRaffles.map(renderCard)}
-        </div>
-      </section>
+        </section>
+      )}
 
       {/* Como Funciona */}
       <section
