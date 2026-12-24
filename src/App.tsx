@@ -26,6 +26,7 @@ function MajesticShell() {
   const [loadingRaffles, setLoadingRaffles] = useState(true);
   const [catalogError, setCatalogError] = useState<string | null>(null);
   const [selectedRaffleSlug, setSelectedRaffleSlug] = useState<string>('');
+  const [desiredQuantity, setDesiredQuantity] = useState<number | undefined>(undefined);
   const [cart, setCart] = useState<ActiveReservationCart | null>(() => loadActiveReservation());
   const [pendingOrder, setPendingOrder] = useState<RaffleOrder | null>(null);
   const [referralCode, setReferralCode] = useState<string>('');
@@ -83,6 +84,7 @@ function MajesticShell() {
         return;
       }
     }
+    setDesiredQuantity(undefined);
     setView('home');
   }, []);
 
@@ -96,14 +98,20 @@ function MajesticShell() {
   const navigateHome = () => {
     window.history.pushState({}, '', '/');
     setView('home');
+    setDesiredQuantity(undefined);
     setPendingOrder(null);
     loadRaffles();
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
-  const openRaffle = (raffle: SharedRaffleWithMetrics) => {
+  const openRaffle = (raffle: SharedRaffleWithMetrics, initialQty?: number) => {
     window.history.pushState({}, '', `/rifa/${raffle.slug}`);
     setSelectedRaffleSlug(raffle.slug);
+    setDesiredQuantity(
+      typeof initialQty === 'number' && Number.isFinite(initialQty) && initialQty > 0
+        ? Math.floor(initialQty)
+        : undefined,
+    );
     setPendingOrder(null);
     setView('raffle');
   };
@@ -174,6 +182,7 @@ function MajesticShell() {
       <Header
         activeView={view}
         reservedCount={cart?.numbers.length || 0}
+        hasMultipleCampaigns={raffles.length > 1}
         onNavigateHome={navigateHome}
         onJumpSection={jumpSection}
         onOpenAccount={openAccount}
@@ -198,6 +207,7 @@ function MajesticShell() {
         {view === 'raffle' && activeRaffle && (
           <RaffleDetailView
             raffle={activeRaffle}
+            initialDesiredQuantity={desiredQuantity}
             onBack={navigateHome}
             onReserved={handleReserved}
             onNotify={notify}

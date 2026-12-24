@@ -7,6 +7,7 @@ export type AppView = 'home' | 'raffle' | 'checkout' | 'account' | 'referral' | 
 export function Header({
   activeView,
   reservedCount,
+  hasMultipleCampaigns = false,
   onNavigateHome,
   onJumpSection,
   onOpenAccount,
@@ -15,6 +16,7 @@ export function Header({
 }: {
   activeView: AppView;
   reservedCount: number;
+  hasMultipleCampaigns?: boolean;
   onNavigateHome: () => void;
   onJumpSection: (sectionId: string) => void;
   onOpenAccount: () => void;
@@ -36,43 +38,38 @@ export function Header({
 
   return (
     <header className="sticky top-0 z-40 w-full bg-[#05070B]/95 backdrop-blur-md border-b border-white/10">
-      <div className="max-w-[1440px] mx-auto px-5 md:px-10 h-16 md:h-20 flex items-center justify-between gap-6">
+      <div className="max-w-[1440px] mx-auto px-4 md:px-10 h-14 md:h-16 flex items-center justify-between gap-4">
         <a
           href="/"
           onClick={(e) => {
             e.preventDefault();
             handleLink(onNavigateHome);
           }}
-          className="font-display text-2xl md:text-[27px] font-semibold tracking-[0.2em] text-[#F8FAFC] hover:text-[#E8C96A] transition-colors whitespace-nowrap shrink-0"
+          className="font-display text-xl md:text-2xl font-semibold tracking-[0.2em] text-[#F8FAFC] hover:text-[#E8C96A] transition-colors whitespace-nowrap shrink-0"
         >
           {branding.brandName}
         </a>
 
         <nav
           aria-label="Navegação principal"
-          className="hidden md:flex items-center gap-8"
+          className="hidden md:flex items-center gap-7"
         >
           <button
             type="button"
             onClick={() => handleLink(onNavigateHome)}
-            className={navClass(activeView === 'home')}
+            className={navClass(activeView === 'home' || activeView === 'raffle')}
           >
-            Início
+            Campanha
           </button>
-          <button
-            type="button"
-            onClick={() => handleLink(() => onJumpSection('rifas'))}
-            className={navClass(activeView === 'raffle')}
-          >
-            Rifas
-          </button>
-          <button
-            type="button"
-            onClick={() => handleLink(() => onJumpSection('como-funciona'))}
-            className={navClass(false)}
-          >
-            Como funciona
-          </button>
+          {hasMultipleCampaigns && (
+            <button
+              type="button"
+              onClick={() => handleLink(() => onJumpSection('outras-campanhas'))}
+              className={navClass(false)}
+            >
+              Outras campanhas
+            </button>
+          )}
           <button
             type="button"
             onClick={() => handleLink(onOpenAccount)}
@@ -82,15 +79,17 @@ export function Header({
           </button>
         </nav>
 
-        <div className="flex items-center gap-3 shrink-0">
+        <div className="flex items-center gap-2.5 shrink-0">
           {reservedCount > 0 && activeView !== 'checkout' && (
             <button
               type="button"
               onClick={() => handleLink(onOpenCheckout)}
-              className="hidden sm:inline-flex items-center gap-2 px-3.5 py-2 border border-[#D4AF37]/45 text-xs font-semibold text-[#E8C96A] hover:bg-[#D4AF37]/10 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              aria-label={`Finalizar reserva com ${reservedCount} ${reservedCount === 1 ? 'número' : 'números'}`}
+              className="inline-flex items-center gap-1.5 px-3 py-2 border border-[#D4AF37]/50 text-xs font-semibold text-[#E8C96A] hover:bg-[#D4AF37]/10 transition-colors whitespace-nowrap shrink-0 cursor-pointer min-h-[40px]"
             >
               <Ticket className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-              <span className="tabular-nums">Checkout ({reservedCount})</span>
+              <span className="tabular-nums hidden sm:inline">Checkout ({reservedCount})</span>
+              <span className="tabular-nums sm:hidden">{reservedCount}</span>
             </button>
           )}
 
@@ -98,10 +97,10 @@ export function Header({
             <button
               type="button"
               onClick={() => handleLink(onOpenAccount)}
-              className="inline-flex items-center gap-2 px-4 md:px-5 py-2.5 bg-[#D4AF37] text-[#05070B] text-xs md:text-sm font-semibold hover:bg-[#E8C96A] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              className="inline-flex items-center gap-2 px-3.5 md:px-4 py-2 bg-[#D4AF37] text-[#05070B] text-xs font-semibold hover:bg-[#E8C96A] transition-colors whitespace-nowrap shrink-0 cursor-pointer min-h-[40px]"
             >
-              <User className="w-4 h-4 shrink-0" aria-hidden="true" />
-              <span className="max-w-[120px] truncate">
+              <User className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+              <span className="max-w-[104px] truncate">
                 {profile?.displayName?.split(' ')[0] || 'Minha conta'}
               </span>
             </button>
@@ -109,7 +108,7 @@ export function Header({
             <button
               type="button"
               onClick={() => handleLink(onOpenAuth)}
-              className="px-5 py-2.5 bg-[#D4AF37] text-[#05070B] text-xs md:text-sm font-semibold hover:bg-[#E8C96A] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              className="px-4 py-2 bg-[#D4AF37] text-[#05070B] text-xs font-semibold hover:bg-[#E8C96A] transition-colors whitespace-nowrap shrink-0 cursor-pointer min-h-[40px]"
             >
               Entrar
             </button>
@@ -120,7 +119,7 @@ export function Header({
             onClick={() => setMobileOpen((prev) => !prev)}
             aria-label={mobileOpen ? 'Fechar menu' : 'Abrir menu'}
             aria-expanded={mobileOpen}
-            className="md:hidden p-2 text-[#F8FAFC] hover:text-[#E8C96A] cursor-pointer"
+            className="md:hidden inline-flex items-center justify-center w-10 h-10 text-[#F8FAFC] hover:text-[#E8C96A] cursor-pointer"
           >
             {mobileOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
           </button>
@@ -130,41 +129,36 @@ export function Header({
       {mobileOpen && (
         <nav
           aria-label="Menu móvel"
-          className="md:hidden bg-[#0A101D] border-t border-white/10 px-5 py-4 flex flex-col gap-2"
+          className="md:hidden bg-[#0A101D] border-t border-white/10 px-4 py-3 flex flex-col gap-1"
         >
           <button
             type="button"
             onClick={() => handleLink(onNavigateHome)}
-            className="text-left py-2.5 text-sm font-medium text-[#E2E8F0] hover:text-[#E8C96A] border-b border-white/5 cursor-pointer"
+            className="text-left py-3 text-sm font-medium text-[#E2E8F0] hover:text-[#E8C96A] border-b border-white/5 cursor-pointer"
           >
-            Início
+            Campanha
           </button>
-          <button
-            type="button"
-            onClick={() => handleLink(() => onJumpSection('rifas'))}
-            className="text-left py-2.5 text-sm font-medium text-[#E2E8F0] hover:text-[#E8C96A] border-b border-white/5 cursor-pointer"
-          >
-            Rifas
-          </button>
-          <button
-            type="button"
-            onClick={() => handleLink(() => onJumpSection('como-funciona'))}
-            className="text-left py-2.5 text-sm font-medium text-[#E2E8F0] hover:text-[#E8C96A] border-b border-white/5 cursor-pointer"
-          >
-            Como funciona
-          </button>
+          {hasMultipleCampaigns && (
+            <button
+              type="button"
+              onClick={() => handleLink(() => onJumpSection('outras-campanhas'))}
+              className="text-left py-3 text-sm font-medium text-[#E2E8F0] hover:text-[#E8C96A] border-b border-white/5 cursor-pointer"
+            >
+              Outras campanhas
+            </button>
+          )}
           <button
             type="button"
             onClick={() => handleLink(onOpenAccount)}
-            className="text-left py-2.5 text-sm font-medium text-[#E2E8F0] hover:text-[#E8C96A] border-b border-white/5 cursor-pointer"
+            className="text-left py-3 text-sm font-medium text-[#E2E8F0] hover:text-[#E8C96A] border-b border-white/5 cursor-pointer"
           >
             Meus números
           </button>
-          {reservedCount > 0 && (
+          {reservedCount > 0 && activeView !== 'checkout' && (
             <button
               type="button"
               onClick={() => handleLink(onOpenCheckout)}
-              className="mt-2 py-2.5 px-4 border border-[#D4AF37]/50 text-sm font-semibold text-[#E8C96A] text-center cursor-pointer"
+              className="mt-2 py-3 px-4 border border-[#D4AF37]/50 text-sm font-semibold text-[#E8C96A] text-center cursor-pointer"
             >
               Finalizar reserva ({reservedCount} {reservedCount === 1 ? 'número' : 'números'})
             </button>

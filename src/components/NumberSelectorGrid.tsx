@@ -32,13 +32,19 @@ interface NumbersPayload {
 
 export function NumberSelectorGrid({
   raffle,
+  initialDesiredQuantity,
   onReserved,
   onNotify,
 }: {
   raffle: SharedRaffleWithMetrics;
+  initialDesiredQuantity?: number;
   onReserved: (cart: ActiveReservationCart) => void;
   onNotify: (type: 'success' | 'error', msg: string) => void;
 }) {
+  const targetQty =
+    typeof initialDesiredQuantity === 'number' && Number.isFinite(initialDesiredQuantity) && initialDesiredQuantity > 0
+      ? Math.max(1, Math.min(50, Math.floor(initialDesiredQuantity)))
+      : 0;
   const { firebaseUser } = useAuth();
   const holderKey = useMemo(() => getOrCreateHolderKey(), []);
   const [cells, setCells] = useState<ServerNumberCell[]>([]);
@@ -46,9 +52,15 @@ export function NumberSelectorGrid({
   const [selected, setSelected] = useState<number[]>([]);
   const [searchQuery, setSearchQuery] = useState('');
   const [filterMode, setFilterMode] = useState<'all' | 'available' | 'reserved' | 'sold'>('all');
-  const [customQty, setCustomQty] = useState(3);
+  const [customQty, setCustomQty] = useState(targetQty > 0 ? targetQty : 3);
   const [reserving, setReserving] = useState(false);
   const [conflictError, setConflictError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (targetQty > 0) {
+      setCustomQty(targetQty);
+    }
+  }, [targetQty]);
 
   const loadNumbers = useCallback(async () => {
     setLoading(true);
@@ -243,6 +255,35 @@ export function NumberSelectorGrid({
         <div className="px-5 md:px-7 py-4 bg-amber-500/10 border-b border-amber-400/25 flex items-center gap-3 text-xs text-amber-200">
           <Clock className="w-4 h-4 shrink-0" aria-hidden="true" />
           <span>Esta rifa ainda está em preparação e não está aberta para reservas no momento.</span>
+        </div>
+      )}
+
+      {canPurchase && targetQty > 0 && (
+        <div className="px-5 md:px-7 py-3.5 bg-[#D4AF37]/10 border-b border-[#D4AF37]/30 flex flex-wrap items-center justify-between gap-3 text-xs">
+          <p className="text-[#F8FAFC] tabular-nums">
+            Quantidade escolhida:{' '}
+            <strong className="text-[#E8C96A]">
+              {targetQty} {targetQty === 1 ? 'cota' : 'cotas'}
+            </strong>
+            <span className="text-[#CBD5E1]">
+              {' '}
+              ({selected.length}/{targetQty} selecionados — nada é reservado até você avançar).
+            </span>
+          </p>
+          {selected.length < targetQty && (
+            <button
+              type="button"
+              disabled={loading}
+              onClick={() => handleRandomPick(targetQty - selected.length)}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-[#D4AF37] text-[#05070B] font-semibold hover:bg-[#E8C96A] transition-colors cursor-pointer disabled:opacity-40 whitespace-nowrap shrink-0"
+            >
+              <Shuffle className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+              <span className="tabular-nums">
+                Sortear {targetQty - selected.length}{' '}
+                {targetQty - selected.length === 1 ? 'aleatório' : 'aleatórios'}
+              </span>
+            </button>
+          )}
         </div>
       )}
 

@@ -7,11 +7,13 @@ import { SafeImage } from './ui/Primitives';
 
 export function RaffleDetailView({
   raffle,
+  initialDesiredQuantity,
   onBack,
   onReserved,
   onNotify,
 }: {
   raffle: SharedRaffleWithMetrics;
+  initialDesiredQuantity?: number;
   onBack: () => void;
   onReserved: (cart: ActiveReservationCart) => void;
   onNotify: (type: 'success' | 'error', msg: string) => void;
@@ -21,9 +23,16 @@ export function RaffleDetailView({
 
   useEffect(() => {
     setActiveImage(gallery[0]);
-    window.scrollTo({ top: 0, behavior: 'smooth' });
+    if (initialDesiredQuantity && initialDesiredQuantity > 0) {
+      window.setTimeout(() => {
+        const el = document.getElementById('grade-numeros');
+        if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }, 60);
+    } else {
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [raffle.id]);
+  }, [raffle.id, initialDesiredQuantity]);
 
   const scrollToGrid = () => {
     const el = document.getElementById('grade-numeros');
@@ -143,7 +152,12 @@ export function RaffleDetailView({
       </div>
 
       {/* Embedded Interactive Number Grid */}
-      <NumberSelectorGrid raffle={raffle} onReserved={onReserved} onNotify={onNotify} />
+      <NumberSelectorGrid
+        raffle={raffle}
+        initialDesiredQuantity={initialDesiredQuantity}
+        onReserved={onReserved}
+        onNotify={onNotify}
+      />
     </div>
   );
 }
